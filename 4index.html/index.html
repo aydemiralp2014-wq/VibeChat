@@ -70,6 +70,7 @@
     padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
   }
   .account-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .strip-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .avatar {
     width: 42px; height: 42px; border-radius: 50%; background: var(--surface-3);
     color: var(--text); font-weight: 700; font-size: 15px; display: grid; place-items: center; flex: none;
@@ -150,12 +151,20 @@
   .msg-item { max-width: 75%; display: flex; flex-direction: column; }
   .msg-item.mine { align-self: flex-end; }
   .msg-item.other { align-self: flex-start; }
+  .msg-item.system { align-self: center; max-width: 90%; }
+  .msg-sender {
+    font-size: 11px; color: var(--blue); font-weight: 600; margin-bottom: 2px; padding: 0 4px;
+  }
   .msg-bubble {
     padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4;
     word-wrap: break-word; overflow-wrap: anywhere; white-space: pre-wrap;
   }
   .mine .msg-bubble { background: var(--green-dark); border-top-right-radius: 3px; }
   .other .msg-bubble { background: var(--surface-2); border-top-left-radius: 3px; }
+  .system .msg-bubble {
+    background: var(--surface); color: var(--muted); font-size: 12px;
+    padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
+  }
   .msg-meta {
     display: flex; align-items: center; justify-content: flex-end; gap: 4px;
     font-size: 10px; color: var(--muted); margin-top: 2px; padding: 0 3px;
@@ -178,8 +187,38 @@
   .toast {
     position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
     background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-    padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 70;
+    padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 90;
   }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+    display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 80;
+  }
+  .modal-card {
+    width: 100%; max-width: 410px; max-height: 88dvh; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 18px; padding: 20px;
+    display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .modal-title { font-size: 17px; font-weight: 700; }
+  .member-add-row { display: flex; gap: 8px; }
+  .member-add-row input {
+    flex: 1; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 9px 12px; font-size: 13px; outline: none;
+  }
+  .member-picker {
+    flex: 1; min-height: 120px; max-height: 220px; overflow-y: auto;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 6px;
+  }
+  .member-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 10px; border-radius: 10px; cursor: pointer; font-size: 14px;
+  }
+  .member-item:hover { background: var(--surface-2); }
+  .member-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .member-check { width: 18px; height: 18px; accent-color: var(--green); cursor: pointer; }
+  .modal-err { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .modal-foot { display: flex; gap: 8px; justify-content: flex-end; }
 
   @media (max-width: 760px) {
     .left-col { max-width: none; }
@@ -221,7 +260,10 @@
           <div class="acc-sub" id="meStatusText">Çevrimiçi</div>
         </div>
       </div>
-      <button type="button" class="btn ghost sm" style="margin:0" id="logoutBtn">Çıkış</button>
+      <div class="strip-actions">
+        <button type="button" class="btn sm" id="openGroupModalBtn">Grup Kur</button>
+        <button type="button" class="btn ghost sm" style="margin:0" id="logoutBtn">Çıkış</button>
+      </div>
     </div>
 
     <div class="search-box">
@@ -277,6 +319,43 @@
   </div>
 </div>
 
+<div id="groupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="groupModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div class="modal-title" id="groupModalTitle">Yeni Grup Oluştur</div>
+      <button type="button" class="btn ghost sm" style="margin:0" id="closeGroupModalBtn">✕</button>
+    </div>
+
+    <div>
+      <label class="field-lbl" for="groupNameInput">Grup Adı (Zorunlu)</label>
+      <input id="groupNameInput" class="auth-input" style="margin-bottom:8px" maxlength="30" placeholder="Örn: Arkadaşlar">
+
+      <label class="field-lbl" for="groupDescInput">Açıklama (İsteğe bağlı)</label>
+      <input id="groupDescInput" class="auth-input" style="margin-bottom:0" maxlength="80" placeholder="Grubun konusu...">
+    </div>
+
+    <div>
+      <label class="field-lbl" for="groupAddMemberInput">Listende Olmayan Kişi Ekle</label>
+      <div class="member-add-row">
+        <input id="groupAddMemberInput" maxlength="24" placeholder="Kullanıcı adı gir...">
+        <button type="button" class="btn ghost sm" style="margin:0" id="addManualMemberBtn">Ekle</button>
+      </div>
+    </div>
+
+    <div>
+      <label class="field-lbl">Katılımcılar (<span id="selectedMemberCount">0</span> seçili)</label>
+      <div class="member-picker" id="groupMemberList"></div>
+    </div>
+
+    <div class="modal-err" id="groupModalErr"></div>
+
+    <div class="modal-foot">
+      <button type="button" class="btn ghost sm" style="margin:0" id="cancelGroupBtn">İptal</button>
+      <button type="button" class="btn sm" id="createGroupSubmitBtn">Grubu Oluştur</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast hidden" id="toast"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -302,15 +381,22 @@ let searchQuery = "";
 let chatsCache = [];
 let currentPeer = null;
 let currentChatKey = null;
+let currentIsGroup = false;
+let currentGroupMeta = null;
 let chatMsgsRef = null;
 let chatMsgsQuery = null;
 let chatTypingRef = null;
 let myTypingRef = null;
 let peerAccountRef = null;
+let groupMetaRef = null;
 let typingTimer = null;
 let typingSent = false;
 let peerOnline = false;
 let authBusy = false;
+let groupCreating = false;
+let candidateMembers = new Set();
+let selectedGroupMembers = new Set();
+let chatsListenerRef = null;
 const renderedMsgs = new Map();
 
 function showScreen(id) {
@@ -446,6 +532,7 @@ $("loginPass").addEventListener("keydown", (e) => {
 
 $("logoutBtn").addEventListener("click", async () => {
   cleanupChatListeners();
+  closeGroupModal();
   if (chatsListenerRef) {
     chatsListenerRef.off();
     chatsListenerRef = null;
@@ -464,6 +551,8 @@ $("logoutBtn").addEventListener("click", async () => {
   chatsCache = [];
   currentPeer = null;
   currentChatKey = null;
+  currentIsGroup = false;
+  currentGroupMeta = null;
   $("listArea").innerHTML = "";
   $("msgStream").innerHTML = "";
   $("emptyRight").classList.remove("hidden");
@@ -474,7 +563,6 @@ $("logoutBtn").addEventListener("click", async () => {
   showScreen("authScreen");
 });
 
-let chatsListenerRef = null;
 function subscribeMyChats(username) {
   if (chatsListenerRef) chatsListenerRef.off();
   chatsListenerRef = db.ref("userChats/" + username);
@@ -507,34 +595,42 @@ function renderLeftList() {
   });
 
   if (!filtered.length) {
-    container.innerHTML = `<div class="placeholder-pane">Sohbet bulunamadı. Yukarıdan kullanıcı adı girerek yeni sohbet başlat.</div>`;
+    container.innerHTML = `<div class="placeholder-pane">Sohbet bulunamadı. Yukarıdan kullanıcı adı girerek yeni sohbet başlat veya Grup Kur'a bas.</div>`;
     return;
   }
 
   filtered.forEach((c) => {
+    const isGrp = Boolean(c.isGroup);
     const name = c.peerName || c.peer || "Sohbet";
     const tsVal = Number(c.updatedAt);
     const timeStr = tsVal
       ? new Date(tsVal).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
       : "";
     const unread = Number(c.unreadCount) || 0;
+    const badgeText = isGrp ? "👥" : escapeHtml(name.charAt(0).toUpperCase());
 
     const row = document.createElement("div");
     row.className = "chat-row" + (c.chatKey === currentChatKey ? " active" : "");
     row.innerHTML = `
-      <div class="avatar">${escapeHtml(name.charAt(0).toUpperCase())}</div>
+      <div class="avatar">${badgeText}</div>
       <div class="row-body">
         <div class="row-top">
           <span class="row-title">${escapeHtml(name)}</span>
           <span class="row-time ${unread > 0 ? "unread" : ""}">${timeStr}</span>
         </div>
         <div class="row-bottom">
-          <span class="row-preview">${escapeHtml(c.lastMessage || "Yeni sohbet")}</span>
+          <span class="row-preview">${escapeHtml(c.lastMessage || (isGrp ? "Grup oluşturuldu" : "Yeni sohbet"))}</span>
           ${unread > 0 ? `<span class="badge-unread">${unread}</span>` : ""}
         </div>
       </div>
     `;
-    row.addEventListener("click", () => openChatWith(c.peer, name));
+    row.addEventListener("click", () => {
+      if (isGrp) {
+        openGroupChat(c.chatKey, name);
+      } else {
+        openChatWith(c.peer, name);
+      }
+    });
     container.appendChild(row);
   });
 }
@@ -555,6 +651,190 @@ $("filterRow").addEventListener("click", (e) => {
   document.querySelectorAll("#filterRow .chip").forEach(b => b.classList.toggle("active", b === chip));
   renderLeftList();
 });
+
+function openGroupModal() {
+  if (!currentUser) return;
+  $("groupNameInput").value = "";
+  $("groupDescInput").value = "";
+  $("groupAddMemberInput").value = "";
+  $("groupModalErr").textContent = "";
+  candidateMembers = new Set();
+  selectedGroupMembers = new Set();
+
+  chatsCache.forEach((c) => {
+    if (!c.isGroup && c.peer && c.peer !== currentUser.username) {
+      candidateMembers.add(c.peer);
+    }
+  });
+
+  renderGroupMemberList();
+  $("groupModal").classList.remove("hidden");
+  $("groupNameInput").focus();
+}
+
+function closeGroupModal() {
+  $("groupModal").classList.add("hidden");
+  $("groupModalErr").textContent = "";
+}
+
+function renderGroupMemberList() {
+  const listEl = $("groupMemberList");
+  listEl.innerHTML = "";
+  const sorted = [...candidateMembers].sort();
+
+  if (!sorted.length) {
+    listEl.innerHTML = `<div style="padding:14px;color:var(--muted);font-size:13px;text-align:center">Listende kişi yok. Yukarıdan kayıtlı bir kullanıcı adı ekleyebilirsin.</div>`;
+  } else {
+    sorted.forEach((uname) => {
+      const checked = selectedGroupMembers.has(uname);
+      const item = document.createElement("label");
+      item.className = "member-item";
+      item.innerHTML = `
+        <span class="member-left">
+          <span class="avatar" style="width:30px;height:30px;font-size:12px">${escapeHtml(uname.charAt(0).toUpperCase())}</span>
+          <span>${escapeHtml(uname)}</span>
+        </span>
+        <input type="checkbox" class="member-check" ${checked ? "checked" : ""}>
+      `;
+      const cb = item.querySelector("input");
+      cb.addEventListener("change", () => {
+        if (cb.checked) selectedGroupMembers.add(uname);
+        else selectedGroupMembers.delete(uname);
+        updateSelectedCount();
+      });
+      listEl.appendChild(item);
+    });
+  }
+
+  updateSelectedCount();
+}
+
+function updateSelectedCount() {
+  $("selectedMemberCount").textContent = String(selectedGroupMembers.size);
+}
+
+async function addManualGroupMember() {
+  if (!currentUser || groupCreating) return;
+  const target = normalizeUser($("groupAddMemberInput").value);
+  $("groupModalErr").textContent = "";
+
+  if (target.length < 2) {
+    $("groupModalErr").textContent = "Geçerli bir kullanıcı adı gir.";
+    return;
+  }
+  if (target === currentUser.username) {
+    $("groupModalErr").textContent = "Zaten grubun kurucusu ve üyesisin.";
+    return;
+  }
+
+  try {
+    const snap = await db.ref("accounts/" + target).once("value");
+    if (!snap.exists()) {
+      $("groupModalErr").textContent = `"${target}" kayıtlı bir kullanıcı değil.`;
+      return;
+    }
+    candidateMembers.add(target);
+    selectedGroupMembers.add(target);
+    $("groupAddMemberInput").value = "";
+    renderGroupMemberList();
+  } catch (err) {
+    console.error(err);
+    $("groupModalErr").textContent = "Kullanıcı doğrulanamadı: " + (err && err.message ? err.message : "Ağ hatası");
+  }
+}
+
+function setGroupCreateLoading(loading) {
+  groupCreating = loading;
+  $("createGroupSubmitBtn").disabled = loading;
+  $("cancelGroupBtn").disabled = loading;
+  $("closeGroupModalBtn").disabled = loading;
+  $("addManualMemberBtn").disabled = loading;
+  $("createGroupSubmitBtn").textContent = loading ? "Oluşturuluyor..." : "Grubu Oluştur";
+}
+
+async function createGroupChat() {
+  if (!currentUser || groupCreating) return;
+  const groupName = $("groupNameInput").value.trim();
+  const groupDesc = $("groupDescInput").value.trim();
+  const membersArr = [...selectedGroupMembers].filter(u => u && u !== currentUser.username);
+
+  $("groupModalErr").textContent = "";
+
+  if (!groupName) {
+    $("groupModalErr").textContent = "Lütfen bir grup adı gir.";
+    $("groupNameInput").focus();
+    return;
+  }
+  if (membersArr.length < 1) {
+    $("groupModalErr").textContent = "Grup kurmak için en az 1 kişi seç veya ekle.";
+    return;
+  }
+
+  setGroupCreateLoading(true);
+
+  try {
+    const allMembers = [currentUser.username, ...membersArr];
+    const membersMap = {};
+    allMembers.forEach(u => { membersMap[u] = true; });
+
+    const groupId = "grp_" + db.ref("groups").push().key;
+    const now = firebase.database.ServerValue.TIMESTAMP;
+    const sysText = `${currentUser.username} "${groupName}" grubunu oluşturdu.`;
+
+    await db.ref("groups/" + groupId).set({
+      name: groupName,
+      desc: groupDesc,
+      createdBy: currentUser.username,
+      admins: { [currentUser.username]: true },
+      members: membersMap,
+      createdAt: now
+    });
+
+    await db.ref("messages/" + groupId).push({
+      from: currentUser.username,
+      type: "system",
+      text: sysText,
+      ts: now
+    });
+
+    const updates = {};
+    allMembers.forEach((u) => {
+      updates[`userChats/${u}/${groupId}/peer`] = groupId;
+      updates[`userChats/${u}/${groupId}/peerName`] = groupName;
+      updates[`userChats/${u}/${groupId}/isGroup`] = true;
+      updates[`userChats/${u}/${groupId}/memberCount`] = allMembers.length;
+      updates[`userChats/${u}/${groupId}/lastMessage`] = sysText;
+      updates[`userChats/${u}/${groupId}/updatedAt`] = now;
+      if (u !== currentUser.username) {
+        updates[`userChats/${u}/${groupId}/unreadCount`] = 1;
+      } else {
+        updates[`userChats/${u}/${groupId}/unreadCount`] = 0;
+      }
+    });
+    await db.ref().update(updates);
+
+    setGroupCreateLoading(false);
+    closeGroupModal();
+    toast("Grup oluşturuldu");
+    openGroupChat(groupId, groupName);
+  } catch (err) {
+    console.error(err);
+    $("groupModalErr").textContent = "Grup oluşturulamadı: " + (err && err.message ? err.message : "Tekrar dene.");
+    setGroupCreateLoading(false);
+  }
+}
+
+$("openGroupModalBtn").addEventListener("click", openGroupModal);
+$("closeGroupModalBtn").addEventListener("click", () => { if (!groupCreating) closeGroupModal(); });
+$("cancelGroupBtn").addEventListener("click", () => { if (!groupCreating) closeGroupModal(); });
+$("addManualMemberBtn").addEventListener("click", addManualGroupMember);
+$("groupAddMemberInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    addManualGroupMember();
+  }
+});
+$("createGroupSubmitBtn").addEventListener("click", createGroupChat);
 
 async function startChatFromInput() {
   if (!currentUser) return;
@@ -580,11 +860,13 @@ async function startChatFromInput() {
     await db.ref("userChats/" + currentUser.username + "/" + chatKey).update({
       peer: target,
       peerName: target,
+      isGroup: false,
       updatedAt: ts
     });
     await db.ref("userChats/" + target + "/" + chatKey).update({
       peer: currentUser.username,
       peerName: currentUser.username,
+      isGroup: false,
       updatedAt: ts
     });
 
@@ -613,18 +895,14 @@ function cleanupChatListeners() {
   if (chatMsgsRef) { chatMsgsRef.off(); chatMsgsRef = null; }
   if (chatTypingRef) { chatTypingRef.off(); chatTypingRef = null; }
   if (peerAccountRef) { peerAccountRef.off(); peerAccountRef = null; }
+  if (groupMetaRef) { groupMetaRef.off(); groupMetaRef = null; }
   renderedMsgs.clear();
   peerOnline = false;
   typingSent = false;
+  currentGroupMeta = null;
 }
 
-function openChatWith(peerUsername, displayTitle) {
-  if (!currentUser || !peerUsername) return;
-  cleanupChatListeners();
-
-  currentPeer = peerUsername;
-  currentChatKey = pairKey(currentUser.username, peerUsername);
-
+function prepareRightPane(title, avatarText, presenceText) {
   db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
 
   $("emptyRight").classList.add("hidden");
@@ -635,13 +913,48 @@ function openChatWith(peerUsername, displayTitle) {
   $("leftCol").classList.add("hide-mobile");
   $("rightCol").classList.remove("hide-mobile");
 
-  $("peerAvatar").textContent = (displayTitle || peerUsername).charAt(0).toUpperCase();
-  $("peerTitle").textContent = displayTitle || peerUsername;
-  $("peerPresence").textContent = "Bağlanıyor...";
+  $("peerAvatar").textContent = avatarText;
+  $("peerTitle").textContent = title;
+  $("peerPresence").textContent = presenceText;
   $("msgStream").innerHTML = "";
   $("typingStatus").textContent = "";
 
   updateFavButtonLabel();
+}
+
+function attachMessageStream() {
+  chatMsgsQuery = chatMsgsRef.limitToLast(200);
+  chatMsgsQuery.on("child_added", (snap) => {
+    const id = snap.key;
+    const m = snap.val();
+    if (!m) return;
+    addMsgToView(id, m);
+    if (!currentIsGroup && m.from !== currentUser.username && !m.read) {
+      chatMsgsRef.child(id).update({ read: true }).catch(() => {});
+      db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
+    }
+  });
+
+  chatMsgsQuery.on("child_changed", (snap) => {
+    const id = snap.key;
+    const m = snap.val();
+    const entry = renderedMsgs.get(id);
+    if (!entry || !m) return;
+    entry.data = m;
+    paintCheck(entry.checkEl, m);
+  });
+}
+
+function openChatWith(peerUsername, displayTitle) {
+  if (!currentUser || !peerUsername) return;
+  cleanupChatListeners();
+
+  currentIsGroup = false;
+  currentPeer = peerUsername;
+  currentChatKey = pairKey(currentUser.username, peerUsername);
+
+  const title = displayTitle || peerUsername;
+  prepareRightPane(title, title.charAt(0).toUpperCase(), "Bağlanıyor...");
 
   chatMsgsRef = db.ref("messages/" + currentChatKey);
   chatTypingRef = db.ref("typing/" + currentChatKey);
@@ -669,26 +982,46 @@ function openChatWith(peerUsername, displayTitle) {
     $("typingStatus").textContent = map[peerUsername] ? `${peerUsername} yazıyor...` : "";
   });
 
-  chatMsgsQuery = chatMsgsRef.limitToLast(200);
-  chatMsgsQuery.on("child_added", (snap) => {
-    const id = snap.key;
-    const m = snap.val();
-    if (!m) return;
-    addMsgToView(id, m);
-    if (m.from !== currentUser.username && !m.read) {
-      chatMsgsRef.child(id).update({ read: true }).catch(() => {});
-      db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
-    }
+  attachMessageStream();
+}
+
+function openGroupChat(groupId, displayTitle) {
+  if (!currentUser || !groupId) return;
+  cleanupChatListeners();
+
+  currentIsGroup = true;
+  currentPeer = groupId;
+  currentChatKey = groupId;
+
+  const title = displayTitle || "Grup";
+  prepareRightPane(title, "👥", "Grup yükleniyor...");
+
+  chatMsgsRef = db.ref("messages/" + groupId);
+  chatTypingRef = db.ref("typing/" + groupId);
+  myTypingRef = chatTypingRef.child(currentUser.username);
+  groupMetaRef = db.ref("groups/" + groupId);
+
+  myTypingRef.set(false).catch(() => {});
+  myTypingRef.onDisconnect().set(false);
+
+  groupMetaRef.on("value", (snap) => {
+    const g = snap.val();
+    if (!g) return;
+    currentGroupMeta = g;
+    if (g.name) $("peerTitle").textContent = g.name;
+    const members = Object.keys(g.members || {});
+    $("peerPresence").textContent = `${members.length} üye: ${members.join(", ")}`;
   });
 
-  chatMsgsQuery.on("child_changed", (snap) => {
-    const id = snap.key;
-    const m = snap.val();
-    const entry = renderedMsgs.get(id);
-    if (!entry || !m) return;
-    entry.data = m;
-    paintCheck(entry.checkEl, m);
+  chatTypingRef.on("value", (snap) => {
+    const map = snap.val() || {};
+    const typers = Object.entries(map)
+      .filter(([u, active]) => active && u !== currentUser.username)
+      .map(([u]) => u);
+    $("typingStatus").textContent = typers.length ? `${typers.join(", ")} yazıyor...` : "";
   });
+
+  attachMessageStream();
 }
 
 function updateFavButtonLabel() {
@@ -723,9 +1056,29 @@ function paintCheck(el, m) {
 
 function addMsgToView(id, m) {
   const box = $("msgStream");
+  if (m.type === "system") {
+    const sysWrap = document.createElement("div");
+    sysWrap.className = "msg-item system";
+    const bubble = document.createElement("div");
+    bubble.className = "msg-bubble";
+    bubble.textContent = m.text;
+    sysWrap.appendChild(bubble);
+    box.appendChild(sysWrap);
+    renderedMsgs.set(id, { data: m, checkEl: null });
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+
   const mine = m.from === currentUser.username;
   const wrap = document.createElement("div");
   wrap.className = "msg-item " + (mine ? "mine" : "other");
+
+  if (currentIsGroup && !mine && m.from) {
+    const senderEl = document.createElement("div");
+    senderEl.className = "msg-sender";
+    senderEl.textContent = "@" + m.from;
+    wrap.appendChild(senderEl);
+  }
 
   const bubble = document.createElement("div");
   bubble.className = "msg-bubble";
@@ -739,7 +1092,7 @@ function addMsgToView(id, m) {
   meta.appendChild(tSpan);
 
   let checkEl = null;
-  if (mine) {
+  if (mine && !currentIsGroup) {
     checkEl = document.createElement("span");
     checkEl.className = "check";
     paintCheck(checkEl, m);
@@ -786,9 +1139,37 @@ $("msgForm").addEventListener("submit", async (e) => {
       ts: now
     });
 
+    if (currentIsGroup) {
+      const grpSnap = await db.ref("groups/" + currentChatKey + "/members").once("value");
+      const members = Object.keys(grpSnap.val() || (currentGroupMeta && currentGroupMeta.members) || {});
+      if (!members.includes(currentUser.username)) members.push(currentUser.username);
+      const grpTitle = (currentGroupMeta && currentGroupMeta.name) || $("peerTitle").textContent || "Grup";
+      const previewText = `${currentUser.username}: ${text}`;
+      const updates = {};
+
+      members.forEach((u) => {
+        updates[`userChats/${u}/${currentChatKey}/peer`] = currentChatKey;
+        updates[`userChats/${u}/${currentChatKey}/peerName`] = grpTitle;
+        updates[`userChats/${u}/${currentChatKey}/isGroup`] = true;
+        updates[`userChats/${u}/${currentChatKey}/lastMessage`] = previewText;
+        updates[`userChats/${u}/${currentChatKey}/updatedAt`] = now;
+        if (u === currentUser.username) {
+          updates[`userChats/${u}/${currentChatKey}/unreadCount`] = 0;
+        }
+      });
+      await db.ref().update(updates);
+
+      const others = members.filter(u => u !== currentUser.username);
+      await Promise.all(others.map((u) =>
+        db.ref(`userChats/${u}/${currentChatKey}/unreadCount`).transaction((n) => (Number(n) || 0) + 1)
+      ));
+      return;
+    }
+
     await db.ref("userChats/" + currentUser.username + "/" + currentChatKey).update({
       peer: currentPeer,
       peerName: currentPeer,
+      isGroup: false,
       lastMessage: text,
       unreadCount: 0,
       updatedAt: now
@@ -798,6 +1179,7 @@ $("msgForm").addEventListener("submit", async (e) => {
     await peerChatRef.update({
       peer: currentUser.username,
       peerName: currentUser.username,
+      isGroup: false,
       lastMessage: text,
       updatedAt: now
     });
