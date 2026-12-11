@@ -29,7 +29,6 @@
   .screen { display: none; height: 100dvh; width: 100%; }
   .screen.active { display: flex; }
 
-  /* ---------- Kullanıcı Adı & Şifre Giriş ---------- */
   .auth-wrap {
     width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
     padding: 20px; background: var(--bg);
@@ -58,7 +57,6 @@
   }
   .btn.sm { width: auto; padding: 7px 11px; font-size: 12px; border-radius: 9px; }
 
-  /* ---------- Ana Görünüm ---------- */
   #mainScreen {
     max-width: 1120px; margin: 0 auto; background: var(--bg);
     border-left: 1px solid var(--border); border-right: 1px solid var(--border);
@@ -132,7 +130,6 @@
     font-size: 24px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.45);
   }
 
-  /* ---------- Sağ Sohbet Alanı ---------- */
   .right-col {
     flex: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg); min-width: 0;
   }
@@ -195,7 +192,6 @@
 </head>
 <body>
 
-<!-- 1) Kullanıcı Adı & Şifre Giriş Ekranı -->
 <div id="authScreen" class="screen active">
   <div class="auth-wrap">
     <div class="auth-card">
@@ -215,7 +211,6 @@
   </div>
 </div>
 
-<!-- 2) Ana Ekran -->
 <div id="mainScreen" class="screen">
   <div class="left-col" id="leftCol">
     <div class="account-strip">
@@ -288,14 +283,14 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "YOUR_DATABASE_URL",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.firebasestorage.app",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID",
-  measurementId: "YOUR_MEASUREMENT_ID"
+  apiKey: "AIzaSyDgoCaSXH3MK-Wrv9-4_tAwuq5DY3NtVf8",
+  authDomain: "site-5cdfb.firebaseapp.com",
+  databaseURL: "https://site-5cdfb-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "site-5cdfb",
+  storageBucket: "site-5cdfb.firebasestorage.app",
+  messagingSenderId: "495882995560",
+  appId: "1:495882995560:web:302381ce93a831ab72f8dd",
+  measurementId: "G-H5VK6S0Q6W"
 };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
@@ -335,10 +330,27 @@ function normalizeUser(raw) {
   return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_çğıöşü.-]/g, "");
 }
 
+function fallbackHash(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+}
+
 async function hashPass(pass, salt) {
-  const enc = new TextEncoder();
-  const buf = await crypto.subtle.digest("SHA-256", enc.encode(salt + "::" + pass));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const input = salt + "::" + pass;
+  if (window.crypto && window.crypto.subtle) {
+    const enc = new TextEncoder();
+    const buf = await window.crypto.subtle.digest("SHA-256", enc.encode(input));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  return fallbackHash(input);
 }
 
 function pairKey(a, b) {
@@ -351,7 +363,6 @@ function setAuthLoading(loading) {
   $("registerBtn").disabled = loading;
 }
 
-/* ---------- Giriş & Kayıt ---------- */
 async function handleAuth(mode) {
   if (authBusy) return;
   const user = normalizeUser($("loginUser").value);
@@ -463,7 +474,6 @@ $("logoutBtn").addEventListener("click", async () => {
   showScreen("authScreen");
 });
 
-/* ---------- Sohbet Listesi & Filtreler ---------- */
 let chatsListenerRef = null;
 function subscribeMyChats(username) {
   if (chatsListenerRef) chatsListenerRef.off();
@@ -592,7 +602,6 @@ $("peerUserInput").addEventListener("keydown", (e) => {
 });
 $("fabAddBtn").addEventListener("click", () => $("peerUserInput").focus());
 
-/* ---------- Birebir Sohbet ---------- */
 function cleanupChatListeners() {
   clearTimeout(typingTimer);
   if (myTypingRef) {
@@ -814,7 +823,6 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
-/* ---------- Kayıtlı Oturum Kontrolü ---------- */
 (async function initSavedSession() {
   const savedUser = normalizeUser(localStorage.getItem("saved_chat_user"));
   if (!savedUser) {
