@@ -27,7 +27,7 @@ jobs:
       - name: Prepare web assets
         run: |
           mkdir -p www
-          cp 4index.html www/
+          cp -r 4index.html/* www/
 
       - name: Initialize Capacitor and Android project
         run: |
