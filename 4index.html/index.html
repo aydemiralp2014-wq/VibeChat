@@ -55,6 +55,9 @@
   .btn.ghost {
     background: var(--surface-2); color: var(--text); border: 1px solid var(--border); margin-top: 8px;
   }
+  .btn.danger {
+    background: rgba(255, 107, 138, 0.16); color: var(--danger); border: 1px solid rgba(255, 107, 138, 0.35);
+  }
   .btn.sm { width: auto; padding: 7px 11px; font-size: 12px; border-radius: 9px; }
 
   #mainScreen {
@@ -110,7 +113,7 @@
   .list-area { flex: 1; overflow-y: auto; }
   .chat-row {
     display: flex; align-items: center; gap: 12px; padding: 11px 14px;
-    cursor: pointer; transition: background .12s;
+    cursor: pointer; transition: background .12s; user-select: none; -webkit-user-select: none;
   }
   .chat-row:hover, .chat-row.active { background: var(--surface-2); }
   .row-body { flex: 1; min-width: 0; }
@@ -138,9 +141,11 @@
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
   }
-  .conv-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .conv-title { font-size: 15px; font-weight: 700; }
-  .conv-sub { font-size: 11px; color: var(--muted); }
+  .conv-user { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .conv-meta { min-width: 0; cursor: pointer; }
+  .conv-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .placeholder-pane {
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
     color: var(--muted); gap: 8px; padding: 24px; text-align: center; font-size: 14px;
@@ -187,7 +192,7 @@
   .toast {
     position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
     background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-    padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 90;
+    padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 95;
   }
 
   .modal-backdrop {
@@ -217,8 +222,42 @@
   .member-item:hover { background: var(--surface-2); }
   .member-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .member-check { width: 18px; height: 18px; accent-color: var(--green); cursor: pointer; }
+  .member-badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: rgba(0, 168, 132, 0.16); color: var(--green); font-weight: 600;
+  }
   .modal-err { color: var(--danger); font-size: 12px; min-height: 16px; }
   .modal-foot { display: flex; gap: 8px; justify-content: flex-end; }
+
+  .ctx-sheet {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
+    display: flex; align-items: flex-end; justify-content: center; padding: 14px; z-index: 85;
+  }
+  .ctx-card {
+    width: 100%; max-width: 420px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 18px; padding: 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .ctx-title { font-size: 14px; font-weight: 700; color: var(--muted); padding: 2px 6px; }
+  .ctx-action {
+    width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px;
+    border: none; background: var(--surface-2); color: var(--text);
+    font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .ctx-action.del { color: var(--danger); background: rgba(255, 107, 138, 0.14); }
+
+  .call-card {
+    width: 100%; max-width: 360px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 22px; padding: 26px 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+  }
+  .call-avatar {
+    width: 72px; height: 72px; border-radius: 50%; background: var(--surface-3);
+    font-size: 28px; font-weight: 700; display: grid; place-items: center;
+  }
+  .call-name { font-size: 20px; font-weight: 700; }
+  .call-state { font-size: 13px; color: var(--muted); }
+  .call-btns { display: flex; gap: 12px; width: 100%; margin-top: 6px; }
 
   @media (max-width: 760px) {
     .left-col { max-width: none; }
@@ -300,12 +339,15 @@
         <div class="conv-user">
           <button type="button" class="btn ghost sm" style="margin:0" id="mobileBackBtn">←</button>
           <div class="avatar" id="peerAvatar">?</div>
-          <div>
+          <div class="conv-meta" id="convHeaderMeta" title="Detayları gör">
             <div class="conv-title" id="peerTitle">Sohbet</div>
             <div class="conv-sub" id="peerPresence">Durum...</div>
           </div>
         </div>
-        <button type="button" class="btn ghost sm" style="margin:0" id="toggleFavBtn">★ Favori</button>
+        <div class="conv-actions">
+          <button type="button" class="btn sm" id="callPeerBtn">📞 Ara</button>
+          <button type="button" class="btn ghost sm" style="margin:0" id="toggleFavBtn">★ Favori</button>
+        </div>
       </div>
 
       <div class="msg-stream" id="msgStream"></div>
@@ -315,6 +357,29 @@
         <input id="msgInput" maxlength="500" placeholder="Mesaj yaz..." autocomplete="off">
         <button type="submit" class="send-circle" aria-label="Gönder">➤</button>
       </form>
+    </div>
+  </div>
+</div>
+
+<div id="rowActionSheet" class="ctx-sheet hidden" role="dialog" aria-modal="true">
+  <div class="ctx-card">
+    <div class="ctx-title" id="rowSheetTitle">Sohbet Seçenekleri</div>
+    <button type="button" class="ctx-action" id="ctxOpenBtn">Sohbeti Aç</button>
+    <button type="button" class="ctx-action del" id="ctxDeleteBtn">Sil</button>
+    <button type="button" class="ctx-action" id="ctxCancelBtn">İptal</button>
+  </div>
+</div>
+
+<div id="groupMembersModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div class="modal-title" id="groupInfoTitle">Grup Kişileri</div>
+      <button type="button" class="btn ghost sm" style="margin:0" id="closeGroupInfoBtn">✕</button>
+    </div>
+    <div id="groupInfoDesc" style="font-size:13px;color:var(--muted)"></div>
+    <div class="member-picker" id="groupInfoList"></div>
+    <div class="modal-foot">
+      <button type="button" class="btn sm" id="okGroupInfoBtn">Tamam</button>
     </div>
   </div>
 </div>
@@ -356,6 +421,23 @@
   </div>
 </div>
 
+<div id="callModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div class="call-card">
+    <div class="call-avatar" id="callAvatar">?</div>
+    <div class="call-name" id="callPeerName">Kullanıcı</div>
+    <div class="call-state" id="callStatusText">Aranıyor...</div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+    <div class="call-btns" id="incomingCallBtns" style="display:none">
+      <button type="button" class="btn danger" id="rejectCallBtn">Reddet</button>
+      <button type="button" class="btn" id="acceptCallBtn">Yanıtla</button>
+    </div>
+    <div class="call-btns" id="activeCallBtns">
+      <button type="button" class="btn ghost" style="margin:0" id="muteCallBtn">Mikrofon Açık</button>
+      <button type="button" class="btn danger" id="hangupCallBtn">Kapat</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast hidden" id="toast"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -374,6 +456,13 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
 const $ = (id) => document.getElementById(id);
+
+const rtcConfig = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
+  ]
+};
 
 let currentUser = null;
 let activeFilter = "all";
@@ -397,7 +486,19 @@ let groupCreating = false;
 let candidateMembers = new Set();
 let selectedGroupMembers = new Set();
 let chatsListenerRef = null;
+let longPressTarget = null;
+let suppressNextRowClick = false;
 const renderedMsgs = new Map();
+
+let incomingCallsRef = null;
+let activeCallRef = null;
+let activeCallId = null;
+let activeCallPeer = null;
+let pc = null;
+let localStream = null;
+let micMuted = false;
+let pendingIncomingCall = null;
+let processedIceKeys = new Set();
 
 function showScreen(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
@@ -413,7 +514,16 @@ function toast(msg) {
 }
 
 function normalizeUser(raw) {
-  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_çğıöşü.-]/g, "");
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_çğıöşü-]/g, "")
+    .slice(0, 24);
+}
+
+function pairKey(a, b) {
+  const users = [normalizeUser(a), normalizeUser(b)].sort();
+  return users.map(u => `${u.length}_${u}`).join("__");
 }
 
 function fallbackHash(str) {
@@ -437,10 +547,6 @@ async function hashPass(pass, salt) {
     return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
   }
   return fallbackHash(input);
-}
-
-function pairKey(a, b) {
-  return [a, b].sort().join("__");
 }
 
 function setAuthLoading(loading) {
@@ -522,6 +628,7 @@ function completeLogin(username) {
 
   showScreen("mainScreen");
   subscribeMyChats(username);
+  subscribeIncomingCalls(username);
 }
 
 $("loginBtn").addEventListener("click", () => handleAuth("login"));
@@ -532,10 +639,17 @@ $("loginPass").addEventListener("keydown", (e) => {
 
 $("logoutBtn").addEventListener("click", async () => {
   cleanupChatListeners();
+  cleanupCallState(true);
   closeGroupModal();
+  closeGroupInfoModal();
+  closeRowActionSheet();
   if (chatsListenerRef) {
     chatsListenerRef.off();
     chatsListenerRef = null;
+  }
+  if (incomingCallsRef) {
+    incomingCallsRef.off();
+    incomingCallsRef = null;
   }
   if (currentUser) {
     const ref = db.ref("accounts/" + currentUser.username);
@@ -579,6 +693,60 @@ function subscribeMyChats(username) {
     renderLeftList();
   });
 }
+
+function openRowActionSheet(chatItem) {
+  longPressTarget = chatItem;
+  const name = chatItem.peerName || chatItem.peer || "Sohbet";
+  $("rowSheetTitle").textContent = name + (chatItem.isGroup ? " (Grup)" : "");
+  $("rowActionSheet").classList.remove("hidden");
+}
+
+function closeRowActionSheet() {
+  $("rowActionSheet").classList.add("hidden");
+  longPressTarget = null;
+}
+
+async function deleteChatItem(chatItem) {
+  if (!currentUser || !chatItem) return;
+  try {
+    await db.ref("userChats/" + currentUser.username + "/" + chatItem.chatKey).remove();
+    if (currentChatKey === chatItem.chatKey) {
+      cleanupChatListeners();
+      currentPeer = null;
+      currentChatKey = null;
+      currentIsGroup = false;
+      $("msgStream").innerHTML = "";
+      $("activeRight").classList.add("hidden");
+      $("activeRight").style.display = "none";
+      $("emptyRight").classList.remove("hidden");
+      $("leftCol").classList.remove("hide-mobile");
+      $("rightCol").classList.add("hide-mobile");
+    }
+    toast(chatItem.isGroup ? "Grup silindi" : "Sohbet silindi");
+  } catch (err) {
+    console.error(err);
+    toast("Silme işlemi başarısız oldu.");
+  }
+}
+
+$("ctxOpenBtn").addEventListener("click", () => {
+  const item = longPressTarget;
+  closeRowActionSheet();
+  if (!item) return;
+  if (item.isGroup) openGroupChat(item.chatKey, item.peerName || item.peer || "Grup");
+  else openChatWith(item.peer, item.peerName || item.peer);
+});
+
+$("ctxDeleteBtn").addEventListener("click", async () => {
+  const item = longPressTarget;
+  closeRowActionSheet();
+  if (item) await deleteChatItem(item);
+});
+
+$("ctxCancelBtn").addEventListener("click", closeRowActionSheet);
+$("rowActionSheet").addEventListener("click", (e) => {
+  if (e.target === $("rowActionSheet")) closeRowActionSheet();
+});
 
 function renderLeftList() {
   const container = $("listArea");
@@ -624,7 +792,43 @@ function renderLeftList() {
         </div>
       </div>
     `;
+
+    let pressTimer = null;
+    let moved = false;
+
+    const startPress = () => {
+      moved = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        suppressNextRowClick = true;
+        openRowActionSheet(c);
+      }, 520);
+    };
+
+    const cancelPress = () => {
+      clearTimeout(pressTimer);
+    };
+
+    row.addEventListener("pointerdown", startPress);
+    row.addEventListener("pointermove", () => {
+      if (!moved) {
+        moved = true;
+        cancelPress();
+      }
+    });
+    row.addEventListener("pointerup", cancelPress);
+    row.addEventListener("pointercancel", cancelPress);
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      suppressNextRowClick = true;
+      openRowActionSheet(c);
+    });
+
     row.addEventListener("click", () => {
+      if (suppressNextRowClick) {
+        suppressNextRowClick = false;
+        return;
+      }
       if (isGrp) {
         openGroupChat(c.chatKey, name);
       } else {
@@ -650,6 +854,54 @@ $("filterRow").addEventListener("click", (e) => {
   activeFilter = chip.dataset.filter;
   document.querySelectorAll("#filterRow .chip").forEach(b => b.classList.toggle("active", b === chip));
   renderLeftList();
+});
+
+function openGroupInfoModal() {
+  if (!currentIsGroup || !currentChatKey) return;
+  const g = currentGroupMeta || {};
+  const title = g.name || $("peerTitle").textContent || "Grup";
+  const members = Object.keys(g.members || {});
+  const creator = g.createdBy || "";
+
+  $("groupInfoTitle").textContent = `${title} (${members.length} Kişi)`;
+  $("groupInfoDesc").textContent = g.desc ? g.desc : "Grup açıklaması yok.";
+
+  const listEl = $("groupInfoList");
+  listEl.innerHTML = "";
+  if (!members.length) {
+    listEl.innerHTML = `<div style="padding:12px;color:var(--muted);font-size:13px;text-align:center">Üye bilgisi bulunamadı.</div>`;
+  } else {
+    members.forEach((u) => {
+      const div = document.createElement("div");
+      div.className = "member-item";
+      const isMe = currentUser && u === currentUser.username;
+      const isOwner = u === creator;
+      const badge = isOwner ? "Kurucu" : (isMe ? "Sen" : "Üye");
+      div.innerHTML = `
+        <span class="member-left">
+          <span class="avatar" style="width:30px;height:30px;font-size:12px">${escapeHtml(u.charAt(0).toUpperCase())}</span>
+          <span>${escapeHtml(u)}</span>
+        </span>
+        <span class="member-badge">${badge}</span>
+      `;
+      listEl.appendChild(div);
+    });
+  }
+
+  $("groupMembersModal").classList.remove("hidden");
+}
+
+function closeGroupInfoModal() {
+  $("groupMembersModal").classList.add("hidden");
+}
+
+$("convHeaderMeta").addEventListener("click", () => {
+  if (currentIsGroup) openGroupInfoModal();
+});
+$("closeGroupInfoBtn").addEventListener("click", closeGroupInfoModal);
+$("okGroupInfoBtn").addEventListener("click", closeGroupInfoModal);
+$("groupMembersModal").addEventListener("click", (e) => {
+  if (e.target === $("groupMembersModal")) closeGroupInfoModal();
 });
 
 function openGroupModal() {
@@ -902,7 +1154,7 @@ function cleanupChatListeners() {
   currentGroupMeta = null;
 }
 
-function prepareRightPane(title, avatarText, presenceText) {
+function prepareRightPane(title, avatarText, presenceText, showCallBtn) {
   db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
 
   $("emptyRight").classList.add("hidden");
@@ -916,6 +1168,7 @@ function prepareRightPane(title, avatarText, presenceText) {
   $("peerAvatar").textContent = avatarText;
   $("peerTitle").textContent = title;
   $("peerPresence").textContent = presenceText;
+  $("callPeerBtn").classList.toggle("hidden", !showCallBtn);
   $("msgStream").innerHTML = "";
   $("typingStatus").textContent = "";
 
@@ -954,7 +1207,7 @@ function openChatWith(peerUsername, displayTitle) {
   currentChatKey = pairKey(currentUser.username, peerUsername);
 
   const title = displayTitle || peerUsername;
-  prepareRightPane(title, title.charAt(0).toUpperCase(), "Bağlanıyor...");
+  prepareRightPane(title, title.charAt(0).toUpperCase(), "Bağlanıyor...", true);
 
   chatMsgsRef = db.ref("messages/" + currentChatKey);
   chatTypingRef = db.ref("typing/" + currentChatKey);
@@ -994,7 +1247,7 @@ function openGroupChat(groupId, displayTitle) {
   currentChatKey = groupId;
 
   const title = displayTitle || "Grup";
-  prepareRightPane(title, "👥", "Grup yükleniyor...");
+  prepareRightPane(title, "👥", "Grup yükleniyor...", false);
 
   chatMsgsRef = db.ref("messages/" + groupId);
   chatTypingRef = db.ref("typing/" + groupId);
@@ -1010,7 +1263,7 @@ function openGroupChat(groupId, displayTitle) {
     currentGroupMeta = g;
     if (g.name) $("peerTitle").textContent = g.name;
     const members = Object.keys(g.members || {});
-    $("peerPresence").textContent = `${members.length} üye: ${members.join(", ")}`;
+    $("peerPresence").textContent = `${members.length} kişi (görmek için dokun): ${members.join(", ")}`;
   });
 
   chatTypingRef.on("value", (snap) => {
@@ -1188,6 +1441,267 @@ $("msgForm").addEventListener("submit", async (e) => {
     console.error(err);
     toast("Mesaj gönderilemedi: " + (err && err.message ? err.message : "Hata"));
   }
+});
+
+function showCallModal(peerName, statusText, isIncoming) {
+  $("callPeerName").textContent = peerName;
+  $("callAvatar").textContent = peerName.charAt(0).toUpperCase();
+  $("callStatusText").textContent = statusText;
+  $("incomingCallBtns").style.display = isIncoming ? "flex" : "none";
+  $("activeCallBtns").style.display = isIncoming ? "none" : "flex";
+  $("callModal").classList.remove("hidden");
+}
+
+function hideCallModal() {
+  $("callModal").classList.add("hidden");
+  $("incomingCallBtns").style.display = "none";
+  $("activeCallBtns").style.display = "flex";
+}
+
+function cleanupCallState(removeRemoteSignal) {
+  if (activeCallRef) {
+    activeCallRef.off();
+    if (removeRemoteSignal && activeCallId && currentUser) {
+      db.ref("calls/" + currentUser.username + "/" + activeCallId).remove().catch(() => {});
+      if (activeCallPeer) {
+        db.ref("calls/" + activeCallPeer + "/" + activeCallId).remove().catch(() => {});
+      }
+    }
+    activeCallRef = null;
+  }
+  if (pc) {
+    try { pc.close(); } catch (_) {}
+    pc = null;
+  }
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+  }
+  const audioEl = $("remoteAudio");
+  if (audioEl) audioEl.srcObject = null;
+  micMuted = false;
+  $("muteCallBtn").textContent = "Mikrofon Açık";
+  activeCallId = null;
+  activeCallPeer = null;
+  pendingIncomingCall = null;
+  processedIceKeys.clear();
+  hideCallModal();
+}
+
+async function ensureLocalAudio() {
+  if (localStream) return localStream;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error("Mikrofon erişimi bu cihazda desteklenmiyor.");
+  }
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  return localStream;
+}
+
+function createPeerConnection(callId, remoteUser, localRole) {
+  const conn = new RTCPeerConnection(rtcConfig);
+  if (localStream) {
+    localStream.getTracks().forEach(track => conn.addTrack(track, localStream));
+  }
+  conn.ontrack = (event) => {
+    const audioEl = $("remoteAudio");
+    if (audioEl && event.streams && event.streams[0]) {
+      audioEl.srcObject = event.streams[0];
+      audioEl.play().catch(() => {});
+    }
+  };
+  conn.onicecandidate = (event) => {
+    if (event.candidate) {
+      db.ref(`calls/${remoteUser}/${callId}/candidates/${localRole}`).push(event.candidate.toJSON()).catch(() => {});
+    }
+  };
+  return conn;
+}
+
+async function startVoiceCall() {
+  if (!currentUser || currentIsGroup || !currentPeer) return;
+  if (activeCallId || pendingIncomingCall) {
+    toast("Zaten aktif bir arama var.");
+    return;
+  }
+
+  const target = currentPeer;
+  const callId = "call_" + Date.now() + "_" + currentUser.username;
+  activeCallId = callId;
+  activeCallPeer = target;
+  processedIceKeys.clear();
+
+  try {
+    await ensureLocalAudio();
+    showCallModal(target, "Aranıyor...", false);
+
+    pc = createPeerConnection(callId, target, "caller");
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    const callPayload = {
+      callId,
+      from: currentUser.username,
+      to: target,
+      status: "ringing",
+      offer: { type: offer.type, sdp: offer.sdp },
+      ts: firebase.database.ServerValue.TIMESTAMP
+    };
+
+    await db.ref(`calls/${target}/${callId}`).set(callPayload);
+    await db.ref(`calls/${currentUser.username}/${callId}`).set(callPayload);
+
+    activeCallRef = db.ref(`calls/${currentUser.username}/${callId}`);
+    activeCallRef.on("value", async (snap) => {
+      const data = snap.val();
+      if (!data) {
+        toast("Arama sonlandı");
+        cleanupCallState(false);
+        return;
+      }
+      if (data.status === "rejected") {
+        toast("Arama reddedildi");
+        cleanupCallState(true);
+        return;
+      }
+      if (data.status === "ended") {
+        toast("Arama kapatıldı");
+        cleanupCallState(true);
+        return;
+      }
+      if (data.answer && pc && !pc.currentRemoteDescription) {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.answer)).catch(() => {});
+        $("callStatusText").textContent = "Bağlandı";
+      }
+      const candMap = (data.candidates && data.candidates.callee) || {};
+      for (const [k, c] of Object.entries(candMap)) {
+        const keyId = "callee_" + k;
+        if (!processedIceKeys.has(keyId) && pc && pc.remoteDescription) {
+          processedIceKeys.add(keyId);
+          await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        }
+      }
+    });
+  } catch (err) {
+    console.error(err);
+    toast("Arama başlatılamadı: " + (err && err.message ? err.message : "Mikrofon izni gerekli"));
+    cleanupCallState(true);
+  }
+}
+
+function subscribeIncomingCalls(username) {
+  if (incomingCallsRef) incomingCallsRef.off();
+  incomingCallsRef = db.ref("calls/" + username);
+  incomingCallsRef.on("child_added", (snap) => {
+    const data = snap.val();
+    if (!data || data.to !== username || data.status !== "ringing") return;
+    if (activeCallId || pendingIncomingCall) return;
+    pendingIncomingCall = data;
+    showCallModal(data.from, "Gelen sesli arama...", true);
+  });
+
+  incomingCallsRef.on("child_changed", (snap) => {
+    const data = snap.val();
+    if (!data) return;
+    if (pendingIncomingCall && pendingIncomingCall.callId === data.callId && data.status === "ended") {
+      toast("Arayan kapattı");
+      cleanupCallState(true);
+    }
+  });
+
+  incomingCallsRef.on("child_removed", (snap) => {
+    const data = snap.val();
+    if (pendingIncomingCall && data && pendingIncomingCall.callId === data.callId) {
+      cleanupCallState(false);
+    }
+  });
+}
+
+async function acceptIncomingCall() {
+  if (!pendingIncomingCall || !currentUser) return;
+  const callData = pendingIncomingCall;
+  const callId = callData.callId;
+  const caller = callData.from;
+
+  pendingIncomingCall = null;
+  activeCallId = callId;
+  activeCallPeer = caller;
+  processedIceKeys.clear();
+
+  try {
+    await ensureLocalAudio();
+    showCallModal(caller, "Bağlanıyor...", false);
+
+    pc = createPeerConnection(callId, caller, "callee");
+    await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    await db.ref(`calls/${caller}/${callId}`).update({
+      status: "accepted",
+      answer: { type: answer.type, sdp: answer.sdp }
+    });
+    await db.ref(`calls/${currentUser.username}/${callId}`).update({
+      status: "accepted"
+    });
+
+    $("callStatusText").textContent = "Bağlandı";
+
+    activeCallRef = db.ref(`calls/${currentUser.username}/${callId}`);
+    activeCallRef.on("value", async (snap) => {
+      const data = snap.val();
+      if (!data || data.status === "ended") {
+        toast("Arama sonlandı");
+        cleanupCallState(true);
+        return;
+      }
+      const candMap = (data.candidates && data.candidates.caller) || {};
+      for (const [k, c] of Object.entries(candMap)) {
+        const keyId = "caller_" + k;
+        if (!processedIceKeys.has(keyId) && pc && pc.remoteDescription) {
+          processedIceKeys.add(keyId);
+          await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        }
+      }
+    });
+  } catch (err) {
+    console.error(err);
+    toast("Arama yanıtlanamadı: " + (err && err.message ? err.message : "Hata"));
+    cleanupCallState(true);
+  }
+}
+
+async function rejectIncomingCall() {
+  if (!pendingIncomingCall || !currentUser) return;
+  const callId = pendingIncomingCall.callId;
+  const caller = pendingIncomingCall.from;
+  await db.ref(`calls/${caller}/${callId}/status`).set("rejected").catch(() => {});
+  await db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {});
+  cleanupCallState(false);
+}
+
+async function hangupCurrentCall() {
+  if (!currentUser || !activeCallId) {
+    cleanupCallState(false);
+    return;
+  }
+  const callId = activeCallId;
+  const peer = activeCallPeer;
+  if (peer) {
+    await db.ref(`calls/${peer}/${callId}/status`).set("ended").catch(() => {});
+  }
+  await db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {});
+  cleanupCallState(false);
+}
+
+$("callPeerBtn").addEventListener("click", startVoiceCall);
+$("acceptCallBtn").addEventListener("click", acceptIncomingCall);
+$("rejectCallBtn").addEventListener("click", rejectIncomingCall);
+$("hangupCallBtn").addEventListener("click", hangupCurrentCall);
+$("muteCallBtn").addEventListener("click", () => {
+  if (!localStream) return;
+  micMuted = !micMuted;
+  localStream.getAudioTracks().forEach(t => { t.enabled = !micMuted; });
+  $("muteCallBtn").textContent = micMuted ? "Mikrofon Kapalı" : "Mikrofon Açık";
 });
 
 $("mobileBackBtn").addEventListener("click", () => {
