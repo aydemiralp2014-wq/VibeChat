@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sohbet</title>
+<style>
+  :root {
+    --bg: #0b141a;
+    --surface: #111b21;
+    --surface-2: #202c33;
+    --surface-3: #2a3942;
+    --border: rgba(255,255,255,0.08);
+    --text: #e9edef;
+    --muted: #8696a0;
+    --green: #00a884;
+    --green-dark: #005c4b;
+    --blue: #53bdeb;
+    --danger: #ff6b8a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+  .screen { display: none; height: 100dvh; width: 100%; }
+  .screen.active { display: flex; }
+
+  /* ---------- Kullanıcı Adı & Şifre Giriş ---------- */
+  .auth-wrap {
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    padding: 20px; background: var(--bg);
+  }
+  .auth-card {
+    width: 100%; max-width: 380px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 20px; padding: 26px 22px;
+  }
+  .auth-card h1 { font-size: 22px; margin-bottom: 6px; text-align: center; }
+  .auth-card p { font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 18px; }
+  .field-lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .auth-input {
+    width: 100%; padding: 12px 14px; font-size: 15px; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+    outline: none; margin-bottom: 12px;
+  }
+  .auth-input:focus { border-color: var(--green); }
+  .auth-err { color: var(--danger); font-size: 12px; min-height: 16px; margin-bottom: 8px; text-align: center; }
+  .btn {
+    width: 100%; padding: 12px 14px; font-size: 14px; font-weight: 600; color: #fff;
+    background: var(--green); border: none; border-radius: 12px; cursor: pointer;
+  }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn.ghost {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border); margin-top: 8px;
+  }
+  .btn.sm { width: auto; padding: 7px 11px; font-size: 12px; border-radius: 9px; }
+
+  /* ---------- Ana Görünüm ---------- */
+  #mainScreen {
+    max-width: 1120px; margin: 0 auto; background: var(--bg);
+    border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  }
+  .left-col {
+    width: 100%; max-width: 420px; height: 100%; display: flex; flex-direction: column;
+    background: var(--bg); border-right: 1px solid var(--border); position: relative;
+  }
+  .account-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .account-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 50%; background: var(--surface-3);
+    color: var(--text); font-weight: 700; font-size: 15px; display: grid; place-items: center; flex: none;
+  }
+  .acc-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acc-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .search-box { padding: 10px 14px 6px; }
+  .search-inner {
+    display: flex; align-items: center; gap: 10px; background: var(--surface-2);
+    border-radius: 24px; padding: 9px 14px; border: 1px solid transparent;
+  }
+  .search-inner:focus-within { border-color: var(--border); }
+  .search-inner input {
+    flex: 1; background: none; border: none; color: var(--text); font-size: 14px; outline: none;
+  }
+
+  .filter-row {
+    display: flex; gap: 8px; padding: 6px 14px 10px; overflow-x: auto;
+  }
+  .filter-row::-webkit-scrollbar { display: none; }
+  .chip {
+    padding: 6px 13px; border-radius: 999px; border: none; background: var(--surface-2);
+    color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip.active { background: rgba(0, 168, 132, 0.18); color: var(--green); }
+
+  .new-peer-bar {
+    display: flex; gap: 8px; padding: 0 14px 10px;
+  }
+  .new-peer-bar input {
+    flex: 1; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 8px 12px; font-size: 13px; outline: none;
+  }
+
+  .list-area { flex: 1; overflow-y: auto; }
+  .chat-row {
+    display: flex; align-items: center; gap: 12px; padding: 11px 14px;
+    cursor: pointer; transition: background .12s;
+  }
+  .chat-row:hover, .chat-row.active { background: var(--surface-2); }
+  .row-body { flex: 1; min-width: 0; }
+  .row-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .row-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-time { font-size: 11px; color: var(--muted); flex: none; }
+  .row-time.unread { color: var(--green); font-weight: 700; }
+  .row-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .row-preview { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge-unread {
+    background: var(--green); color: #062119; font-size: 11px; font-weight: 800;
+    min-width: 20px; height: 20px; border-radius: 999px; display: grid; place-items: center; padding: 0 6px;
+  }
+
+  .fab {
+    position: absolute; right: 16px; bottom: max(18px, env(safe-area-inset-bottom)); width: 52px; height: 52px;
+    border-radius: 16px; border: none; background: var(--green); color: #062119;
+    font-size: 24px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+  }
+
+  /* ---------- Sağ Sohbet Alanı ---------- */
+  .right-col {
+    flex: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg); min-width: 0;
+  }
+  .conv-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .conv-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .conv-title { font-size: 15px; font-weight: 700; }
+  .conv-sub { font-size: 11px; color: var(--muted); }
+  .placeholder-pane {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--muted); gap: 8px; padding: 24px; text-align: center; font-size: 14px;
+  }
+  .msg-stream {
+    flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .msg-item { max-width: 75%; display: flex; flex-direction: column; }
+  .msg-item.mine { align-self: flex-end; }
+  .msg-item.other { align-self: flex-start; }
+  .msg-bubble {
+    padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4;
+    word-wrap: break-word; overflow-wrap: anywhere; white-space: pre-wrap;
+  }
+  .mine .msg-bubble { background: var(--green-dark); border-top-right-radius: 3px; }
+  .other .msg-bubble { background: var(--surface-2); border-top-left-radius: 3px; }
+  .msg-meta {
+    display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+    font-size: 10px; color: var(--muted); margin-top: 2px; padding: 0 3px;
+  }
+  .check.read { color: var(--blue); font-weight: 700; }
+  .typing-status { min-height: 20px; padding: 0 16px 4px; font-size: 12px; color: var(--green); }
+  .msg-form {
+    display: flex; gap: 8px; padding: 10px 14px; background: var(--surface);
+    border-top: 1px solid var(--border); padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .msg-form input {
+    flex: 1; padding: 11px 15px; font-size: 15px; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 22px; outline: none;
+  }
+  .send-circle {
+    width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--green);
+    color: #062119; font-weight: 700; cursor: pointer; display: grid; place-items: center; flex: none;
+  }
+  .hidden { display: none !important; }
+  .toast {
+    position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    padding: 9px 16px; border-radius: 10px; font-size: 13px; z-index: 70;
+  }
+
+  @media (max-width: 760px) {
+    .left-col { max-width: none; }
+    .left-col.hide-mobile, .right-col.hide-mobile { display: none; }
+  }
+  @media (min-width: 761px) {
+    #mobileBackBtn { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 1) Kullanıcı Adı & Şifre Giriş Ekranı -->
+<div id="authScreen" class="screen active">
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <h1>Giriş Yap</h1>
+      <p>Kullanıcı adı ve şifrenle giriş yap; hesabın ve sohbetlerin kaydedilsin.</p>
+
+      <label class="field-lbl" for="loginUser">Kullanıcı Adı</label>
+      <input id="loginUser" class="auth-input" maxlength="24" placeholder="Kullanıcı adın" autocomplete="username">
+
+      <label class="field-lbl" for="loginPass">Şifre</label>
+      <input id="loginPass" type="password" class="auth-input" maxlength="32" placeholder="Şifren" autocomplete="current-password">
+
+      <div class="auth-err" id="authErr"></div>
+      <button type="button" class="btn" id="loginBtn">Giriş Yap</button>
+      <button type="button" class="btn ghost" id="registerBtn">Yeni Hesap Oluştur</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2) Ana Ekran -->
+<div id="mainScreen" class="screen">
+  <div class="left-col" id="leftCol">
+    <div class="account-strip">
+      <div class="account-user">
+        <div class="avatar" id="meAvatar">?</div>
+        <div>
+          <div class="acc-name" id="meUsername">Kullanıcı</div>
+          <div class="acc-sub" id="meStatusText">Çevrimiçi</div>
+        </div>
+      </div>
+      <button type="button" class="btn ghost sm" style="margin:0" id="logoutBtn">Çıkış</button>
+    </div>
+
+    <div class="search-box">
+      <div class="search-inner">
+        <input id="searchInput" placeholder="Ara">
+      </div>
+    </div>
+
+    <div class="filter-row" id="filterRow">
+      <button type="button" class="chip active" data-filter="all">Tümü</button>
+      <button type="button" class="chip" data-filter="unread">Okunmamış</button>
+      <button type="button" class="chip" data-filter="fav">Favoriler</button>
+      <button type="button" class="chip" data-filter="groups">Gruplar</button>
+    </div>
+
+    <div class="new-peer-bar">
+      <input id="peerUserInput" maxlength="24" placeholder="Sohbet açmak için kullanıcı adı gir...">
+      <button type="button" class="btn sm" id="openPeerBtn">Aç</button>
+    </div>
+
+    <div class="list-area" id="listArea"></div>
+
+    <button type="button" class="fab" id="fabAddBtn" title="Yeni Sohbet">+</button>
+  </div>
+
+  <div class="right-col hide-mobile" id="rightCol">
+    <div class="placeholder-pane" id="emptyRight">
+      <div style="font-size:34px">💬</div>
+      <div><b>Bir sohbet seç veya kullanıcı adıyla sohbet başlat</b></div>
+    </div>
+
+    <div id="activeRight" class="hidden" style="display:none;flex:1;min-height:0;flex-direction:column">
+      <div class="conv-top">
+        <div class="conv-user">
+          <button type="button" class="btn ghost sm" style="margin:0" id="mobileBackBtn">←</button>
+          <div class="avatar" id="peerAvatar">?</div>
+          <div>
+            <div class="conv-title" id="peerTitle">Sohbet</div>
+            <div class="conv-sub" id="peerPresence">Durum...</div>
+          </div>
+        </div>
+        <button type="button" class="btn ghost sm" style="margin:0" id="toggleFavBtn">★ Favori</button>
+      </div>
+
+      <div class="msg-stream" id="msgStream"></div>
+      <div class="typing-status" id="typingStatus"></div>
+
+      <form class="msg-form" id="msgForm">
+        <input id="msgInput" maxlength="500" placeholder="Mesaj yaz..." autocomplete="off">
+        <button type="submit" class="send-circle" aria-label="Gönder">➤</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "YOUR_DATABASE_URL",
+  projectId: "YOUR_PROJECT_ID",
+  storageBucket: "YOUR_PROJECT.firebasestorage.app",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID",
+  measurementId: "YOUR_MEASUREMENT_ID"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const $ = (id) => document.getElementById(id);
+
+let currentUser = null;
+let activeFilter = "all";
+let searchQuery = "";
+let chatsCache = [];
+let currentPeer = null;
+let currentChatKey = null;
+let chatMsgsRef = null;
+let chatMsgsQuery = null;
+let chatTypingRef = null;
+let myTypingRef = null;
+let peerAccountRef = null;
+let typingTimer = null;
+let typingSent = false;
+let peerOnline = false;
+let authBusy = false;
+const renderedMsgs = new Map();
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  $(id).classList.add("active");
+}
+
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+function normalizeUser(raw) {
+  return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9_çğıöşü.-]/g, "");
+}
+
+async function hashPass(pass, salt) {
+  const enc = new TextEncoder();
+  const buf = await crypto.subtle.digest("SHA-256", enc.encode(salt + "::" + pass));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function pairKey(a, b) {
+  return [a, b].sort().join("__");
+}
+
+function setAuthLoading(loading) {
+  authBusy = loading;
+  $("loginBtn").disabled = loading;
+  $("registerBtn").disabled = loading;
+}
+
+/* ---------- Giriş & Kayıt ---------- */
+async function handleAuth(mode) {
+  if (authBusy) return;
+  const user = normalizeUser($("loginUser").value);
+  const pass = $("loginPass").value;
+  if (user.length < 2) {
+    $("authErr").textContent = "Kullanıcı adı en az 2 karakter olmalı.";
+    return;
+  }
+  if (pass.length < 4) {
+    $("authErr").textContent = "Şifre en az 4 karakter olmalı.";
+    return;
+  }
+  $("authErr").textContent = "";
+  setAuthLoading(true);
+
+  try {
+    const accRef = db.ref("accounts/" + user);
+    const snap = await accRef.once("value");
+    const existing = snap.val();
+
+    if (mode === "register") {
+      if (existing && existing.passHash) {
+        $("authErr").textContent = "Bu kullanıcı adı zaten kayıtlı. Giriş Yap'ı kullan.";
+        setAuthLoading(false);
+        return;
+      }
+      const passHash = await hashPass(pass, user);
+      await accRef.set({
+        username: user,
+        passHash,
+        online: true,
+        lastSeen: firebase.database.ServerValue.TIMESTAMP
+      });
+      setAuthLoading(false);
+      completeLogin(user);
+    } else {
+      if (!existing || !existing.passHash) {
+        $("authErr").textContent = "Hesap bulunamadı. Önce Yeni Hesap Oluştur.";
+        setAuthLoading(false);
+        return;
+      }
+      const passHash = await hashPass(pass, user);
+      if (passHash !== existing.passHash) {
+        $("authErr").textContent = "Şifre hatalı.";
+        setAuthLoading(false);
+        return;
+      }
+      await accRef.update({
+        online: true,
+        lastSeen: firebase.database.ServerValue.TIMESTAMP
+      });
+      setAuthLoading(false);
+      completeLogin(user);
+    }
+  } catch (err) {
+    console.error(err);
+    $("authErr").textContent = "Bağlantı hatası: " + (err && err.message ? err.message : "Tekrar dene.");
+    setAuthLoading(false);
+  }
+}
+
+function completeLogin(username) {
+  currentUser = { username };
+  localStorage.setItem("saved_chat_user", username);
+  $("meUsername").textContent = username;
+  $("meAvatar").textContent = username.charAt(0).toUpperCase();
+
+  const ref = db.ref("accounts/" + username);
+  ref.child("online").onDisconnect().set(false);
+  ref.child("lastSeen").onDisconnect().set(firebase.database.ServerValue.TIMESTAMP);
+
+  showScreen("mainScreen");
+  subscribeMyChats(username);
+}
+
+$("loginBtn").addEventListener("click", () => handleAuth("login"));
+$("registerBtn").addEventListener("click", () => handleAuth("register"));
+$("loginPass").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleAuth("login");
+});
+
+$("logoutBtn").addEventListener("click", async () => {
+  cleanupChatListeners();
+  if (chatsListenerRef) {
+    chatsListenerRef.off();
+    chatsListenerRef = null;
+  }
+  if (currentUser) {
+    const ref = db.ref("accounts/" + currentUser.username);
+    ref.child("online").onDisconnect().cancel().catch(() => {});
+    ref.child("lastSeen").onDisconnect().cancel().catch(() => {});
+    await ref.update({
+      online: false,
+      lastSeen: firebase.database.ServerValue.TIMESTAMP
+    }).catch(() => {});
+  }
+  localStorage.removeItem("saved_chat_user");
+  currentUser = null;
+  chatsCache = [];
+  currentPeer = null;
+  currentChatKey = null;
+  $("listArea").innerHTML = "";
+  $("msgStream").innerHTML = "";
+  $("emptyRight").classList.remove("hidden");
+  $("activeRight").classList.add("hidden");
+  $("activeRight").style.display = "none";
+  $("leftCol").classList.remove("hide-mobile");
+  $("rightCol").classList.add("hide-mobile");
+  showScreen("authScreen");
+});
+
+/* ---------- Sohbet Listesi & Filtreler ---------- */
+let chatsListenerRef = null;
+function subscribeMyChats(username) {
+  if (chatsListenerRef) chatsListenerRef.off();
+  chatsListenerRef = db.ref("userChats/" + username);
+  chatsListenerRef.on("value", (snap) => {
+    const raw = snap.val() || {};
+    chatsCache = Object.entries(raw)
+      .map(([chatKey, item]) => ({ chatKey, ...item }))
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    const openItem = currentChatKey && chatsCache.find(c => c.chatKey === currentChatKey);
+    if (openItem && (Number(openItem.unreadCount) || 0) > 0) {
+      chatsListenerRef.child(currentChatKey + "/unreadCount").set(0).catch(() => {});
+    }
+    if (currentChatKey) updateFavButtonLabel();
+    renderLeftList();
+  });
+}
+
+function renderLeftList() {
+  const container = $("listArea");
+  container.innerHTML = "";
+
+  const filtered = chatsCache.filter((c) => {
+    const title = (c.peerName || c.peer || "").toLowerCase();
+    const last = (c.lastMessage || "").toLowerCase();
+    if (searchQuery && !title.includes(searchQuery) && !last.includes(searchQuery)) return false;
+    if (activeFilter === "unread") return (Number(c.unreadCount) || 0) > 0;
+    if (activeFilter === "fav") return Boolean(c.favorite);
+    if (activeFilter === "groups") return Boolean(c.isGroup);
+    return true;
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="placeholder-pane">Sohbet bulunamadı. Yukarıdan kullanıcı adı girerek yeni sohbet başlat.</div>`;
+    return;
+  }
+
+  filtered.forEach((c) => {
+    const name = c.peerName || c.peer || "Sohbet";
+    const tsVal = Number(c.updatedAt);
+    const timeStr = tsVal
+      ? new Date(tsVal).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+      : "";
+    const unread = Number(c.unreadCount) || 0;
+
+    const row = document.createElement("div");
+    row.className = "chat-row" + (c.chatKey === currentChatKey ? " active" : "");
+    row.innerHTML = `
+      <div class="avatar">${escapeHtml(name.charAt(0).toUpperCase())}</div>
+      <div class="row-body">
+        <div class="row-top">
+          <span class="row-title">${escapeHtml(name)}</span>
+          <span class="row-time ${unread > 0 ? "unread" : ""}">${timeStr}</span>
+        </div>
+        <div class="row-bottom">
+          <span class="row-preview">${escapeHtml(c.lastMessage || "Yeni sohbet")}</span>
+          ${unread > 0 ? `<span class="badge-unread">${unread}</span>` : ""}
+        </div>
+      </div>
+    `;
+    row.addEventListener("click", () => openChatWith(c.peer, name));
+    container.appendChild(row);
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+$("searchInput").addEventListener("input", (e) => {
+  searchQuery = e.target.value.trim().toLowerCase();
+  renderLeftList();
+});
+
+$("filterRow").addEventListener("click", (e) => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  activeFilter = chip.dataset.filter;
+  document.querySelectorAll("#filterRow .chip").forEach(b => b.classList.toggle("active", b === chip));
+  renderLeftList();
+});
+
+async function startChatFromInput() {
+  if (!currentUser) return;
+  const target = normalizeUser($("peerUserInput").value);
+  if (!target) {
+    toast("Bir kullanıcı adı gir.");
+    return;
+  }
+  if (target === currentUser.username) {
+    toast("Kendi kullanıcı adınla sohbet açamazsın.");
+    return;
+  }
+
+  try {
+    const snap = await db.ref("accounts/" + target).once("value");
+    if (!snap.exists()) {
+      toast("Bu kullanıcı adı henüz kayıtlı değil.");
+      return;
+    }
+
+    const chatKey = pairKey(currentUser.username, target);
+    const ts = firebase.database.ServerValue.TIMESTAMP;
+    await db.ref("userChats/" + currentUser.username + "/" + chatKey).update({
+      peer: target,
+      peerName: target,
+      updatedAt: ts
+    });
+    await db.ref("userChats/" + target + "/" + chatKey).update({
+      peer: currentUser.username,
+      peerName: currentUser.username,
+      updatedAt: ts
+    });
+
+    $("peerUserInput").value = "";
+    openChatWith(target, target);
+  } catch (err) {
+    console.error(err);
+    toast("Sohbet açılamadı: " + (err && err.message ? err.message : "Hata"));
+  }
+}
+
+$("openPeerBtn").addEventListener("click", startChatFromInput);
+$("peerUserInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") startChatFromInput();
+});
+$("fabAddBtn").addEventListener("click", () => $("peerUserInput").focus());
+
+/* ---------- Birebir Sohbet ---------- */
+function cleanupChatListeners() {
+  clearTimeout(typingTimer);
+  if (myTypingRef) {
+    myTypingRef.set(false).catch(() => {});
+    myTypingRef.onDisconnect().cancel().catch(() => {});
+    myTypingRef = null;
+  }
+  if (chatMsgsQuery) { chatMsgsQuery.off(); chatMsgsQuery = null; }
+  if (chatMsgsRef) { chatMsgsRef.off(); chatMsgsRef = null; }
+  if (chatTypingRef) { chatTypingRef.off(); chatTypingRef = null; }
+  if (peerAccountRef) { peerAccountRef.off(); peerAccountRef = null; }
+  renderedMsgs.clear();
+  peerOnline = false;
+  typingSent = false;
+}
+
+function openChatWith(peerUsername, displayTitle) {
+  if (!currentUser || !peerUsername) return;
+  cleanupChatListeners();
+
+  currentPeer = peerUsername;
+  currentChatKey = pairKey(currentUser.username, peerUsername);
+
+  db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
+
+  $("emptyRight").classList.add("hidden");
+  const activeBox = $("activeRight");
+  activeBox.classList.remove("hidden");
+  activeBox.style.display = "flex";
+
+  $("leftCol").classList.add("hide-mobile");
+  $("rightCol").classList.remove("hide-mobile");
+
+  $("peerAvatar").textContent = (displayTitle || peerUsername).charAt(0).toUpperCase();
+  $("peerTitle").textContent = displayTitle || peerUsername;
+  $("peerPresence").textContent = "Bağlanıyor...";
+  $("msgStream").innerHTML = "";
+  $("typingStatus").textContent = "";
+
+  updateFavButtonLabel();
+
+  chatMsgsRef = db.ref("messages/" + currentChatKey);
+  chatTypingRef = db.ref("typing/" + currentChatKey);
+  myTypingRef = chatTypingRef.child(currentUser.username);
+  peerAccountRef = db.ref("accounts/" + peerUsername);
+
+  myTypingRef.set(false).catch(() => {});
+  myTypingRef.onDisconnect().set(false);
+
+  peerAccountRef.on("value", (snap) => {
+    const p = snap.val();
+    if (!p) {
+      peerOnline = false;
+      $("peerPresence").textContent = "Çevrimdışı";
+      return;
+    }
+    peerOnline = Boolean(p.online);
+    $("peerPresence").textContent = peerOnline
+      ? "Çevrimiçi"
+      : (p.lastSeen ? "Son görülme: " + new Date(p.lastSeen).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) : "Çevrimdışı");
+  });
+
+  chatTypingRef.on("value", (snap) => {
+    const map = snap.val() || {};
+    $("typingStatus").textContent = map[peerUsername] ? `${peerUsername} yazıyor...` : "";
+  });
+
+  chatMsgsQuery = chatMsgsRef.limitToLast(200);
+  chatMsgsQuery.on("child_added", (snap) => {
+    const id = snap.key;
+    const m = snap.val();
+    if (!m) return;
+    addMsgToView(id, m);
+    if (m.from !== currentUser.username && !m.read) {
+      chatMsgsRef.child(id).update({ read: true }).catch(() => {});
+      db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
+    }
+  });
+
+  chatMsgsQuery.on("child_changed", (snap) => {
+    const id = snap.key;
+    const m = snap.val();
+    const entry = renderedMsgs.get(id);
+    if (!entry || !m) return;
+    entry.data = m;
+    paintCheck(entry.checkEl, m);
+  });
+}
+
+function updateFavButtonLabel() {
+  const item = chatsCache.find(c => c.chatKey === currentChatKey);
+  $("toggleFavBtn").textContent = (item && item.favorite) ? "★ Favoride" : "☆ Favori";
+}
+
+$("toggleFavBtn").addEventListener("click", async () => {
+  if (!currentUser || !currentChatKey) return;
+  try {
+    const item = chatsCache.find(c => c.chatKey === currentChatKey);
+    const nextVal = !(item && item.favorite);
+    await db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/favorite").set(nextVal);
+    updateFavButtonLabel();
+    toast(nextVal ? "Favorilere eklendi" : "Favorilerden çıkarıldı");
+  } catch (err) {
+    console.error(err);
+    toast("Favori güncellenemedi.");
+  }
+});
+
+function paintCheck(el, m) {
+  if (!el) return;
+  if (m.read) {
+    el.textContent = "✓✓";
+    el.classList.add("read");
+  } else {
+    el.textContent = "✓";
+    el.classList.remove("read");
+  }
+}
+
+function addMsgToView(id, m) {
+  const box = $("msgStream");
+  const mine = m.from === currentUser.username;
+  const wrap = document.createElement("div");
+  wrap.className = "msg-item " + (mine ? "mine" : "other");
+
+  const bubble = document.createElement("div");
+  bubble.className = "msg-bubble";
+  bubble.textContent = m.text;
+  wrap.appendChild(bubble);
+
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  const tSpan = document.createElement("span");
+  tSpan.textContent = m.ts ? new Date(m.ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) : "";
+  meta.appendChild(tSpan);
+
+  let checkEl = null;
+  if (mine) {
+    checkEl = document.createElement("span");
+    checkEl.className = "check";
+    paintCheck(checkEl, m);
+    meta.appendChild(checkEl);
+  }
+
+  wrap.appendChild(meta);
+  box.appendChild(wrap);
+  renderedMsgs.set(id, { data: m, checkEl });
+  box.scrollTop = box.scrollHeight;
+}
+
+function setTyping(val) {
+  if (!myTypingRef) return;
+  if (typingSent !== val) {
+    typingSent = val;
+    myTypingRef.set(val).catch(() => {});
+  }
+  clearTimeout(typingTimer);
+  if (val) {
+    typingTimer = setTimeout(() => {
+      typingSent = false;
+      if (myTypingRef) myTypingRef.set(false).catch(() => {});
+    }, 1800);
+  }
+}
+
+$("msgInput").addEventListener("input", (e) => setTyping(e.target.value.trim().length > 0));
+
+$("msgForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("msgInput").value.trim();
+  if (!text || !chatMsgsRef || !currentUser || !currentChatKey || !currentPeer) return;
+
+  $("msgInput").value = "";
+  setTyping(false);
+
+  try {
+    const now = firebase.database.ServerValue.TIMESTAMP;
+    await chatMsgsRef.push({
+      from: currentUser.username,
+      text,
+      read: false,
+      ts: now
+    });
+
+    await db.ref("userChats/" + currentUser.username + "/" + currentChatKey).update({
+      peer: currentPeer,
+      peerName: currentPeer,
+      lastMessage: text,
+      unreadCount: 0,
+      updatedAt: now
+    });
+
+    const peerChatRef = db.ref("userChats/" + currentPeer + "/" + currentChatKey);
+    await peerChatRef.update({
+      peer: currentUser.username,
+      peerName: currentUser.username,
+      lastMessage: text,
+      updatedAt: now
+    });
+    await peerChatRef.child("unreadCount").transaction((n) => (Number(n) || 0) + 1);
+  } catch (err) {
+    console.error(err);
+    toast("Mesaj gönderilemedi: " + (err && err.message ? err.message : "Hata"));
+  }
+});
+
+$("mobileBackBtn").addEventListener("click", () => {
+  $("rightCol").classList.add("hide-mobile");
+  $("leftCol").classList.remove("hide-mobile");
+});
+
+window.addEventListener("beforeunload", () => {
+  if (myTypingRef) myTypingRef.set(false).catch(() => {});
+  if (currentUser) {
+    db.ref("accounts/" + currentUser.username).update({
+      online: false,
+      lastSeen: firebase.database.ServerValue.TIMESTAMP
+    }).catch(() => {});
+  }
+});
+
+/* ---------- Kayıtlı Oturum Kontrolü ---------- */
+(async function initSavedSession() {
+  const savedUser = normalizeUser(localStorage.getItem("saved_chat_user"));
+  if (!savedUser) {
+    showScreen("authScreen");
+    return;
+  }
+  $("loginUser").value = savedUser;
+  try {
+    const snap = await db.ref("accounts/" + savedUser).once("value");
+    if (snap.exists() && snap.val().passHash) {
+      await db.ref("accounts/" + savedUser).update({
+        online: true,
+        lastSeen: firebase.database.ServerValue.TIMESTAMP
+      });
+      completeLogin(savedUser);
+      return;
+    }
+  } catch (err) {
+    console.error(err);
+  }
+  localStorage.removeItem("saved_chat_user");
+  showScreen("authScreen");
+})();
+</script>
+</body>
+</html>
