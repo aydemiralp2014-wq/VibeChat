@@ -2,7 +2,8 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -42,38 +43,6 @@ jobs:
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
             sed -i '/<manifest[^>]*>/a \    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
-          fi
-
-      - name: Request audio permission in MainActivity
-        run: |
-          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-          if [ -n "$MAIN_JAVA" ]; then
-            cat << 'EOF' > "$MAIN_JAVA"
-package com.aydemiralp2014.vibechat;
-
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Bundle;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
-import com.getcapacitor.BridgeActivity;
-
-public class MainActivity extends BridgeActivity {
-  @Override
-  public void onCreate(Bundle savedInstanceState) {
-    super.onCreate(savedInstanceState);
-
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-        != PackageManager.PERMISSION_GRANTED) {
-      ActivityCompat.requestPermissions(
-        this,
-        new String[]{ Manifest.permission.RECORD_AUDIO },
-        1001
-      );
-    }
-  }
-}
-EOF
           fi
 
       - name: Build Debug APK
