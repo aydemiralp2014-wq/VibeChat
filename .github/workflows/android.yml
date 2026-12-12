@@ -27,7 +27,7 @@ jobs:
       - name: Prepare web assets
         run: |
           mkdir -p www
-          cp -r 4index.html/* www/
+          cp 4index.html www/index.html
 
       - name: Initialize Capacitor and Android project
         run: |
@@ -36,6 +36,51 @@ jobs:
           npx cap init VibeChat com.aydemiralp2014.vibechat --web-dir=www
           npx cap add android
           npx cap copy android
+
+      - name: Add microphone permission to AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
+            sed -i '/<manifest[^>]*>/a \    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
+          fi
+
+      - name: Grant WebView audio capture permission in MainActivity
+        run: |
+          MAIN_JAVA="android/app/src/main/java/com/aydemiralp2014/vibechat/MainActivity.java"
+          if [ -f "$MAIN_JAVA" ]; then
+            cat << 'EOF' > "$MAIN_JAVA"
+package com.aydemiralp2014.vibechat;
+
+import android.Manifest;
+import android.os.Bundle;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import androidx.core.app.ActivityCompat;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+  @Override
+  public void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+
+    ActivityCompat.requestPermissions(
+      this,
+      new String[]{ Manifest.permission.RECORD_AUDIO },
+      1001
+    );
+
+    if (this.bridge != null && this.bridge.getWebView() != null) {
+      this.bridge.getWebView().setWebChromeClient(new WebChromeClient() {
+        @Override
+        public void onPermissionRequest(final PermissionRequest request) {
+          runOnUiThread(() -> request.grant(request.getResources()));
+        }
+      });
+    }
+  }
+}
+EOF
+          fi
 
       - name: Build Debug APK
         run: |
