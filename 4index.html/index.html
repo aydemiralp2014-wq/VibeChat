@@ -1790,20 +1790,54 @@ async function queueOrAddIceCandidate(keyId, cand) {
   }
 }
 
-async function ensureLocalAudio() {
-  if (localStream) return localStream;
+async function probePermissionState(name) {
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      const status = await navigator.permissions.query({ name });
+      return status && status.state ? status.state : "prompt";
+    }
+  } catch (_) {}
+  return "prompt";
+}
+
+async function requestMediaPermissions(options = { audio: true, video: false }) {
+  const wantAudio = Boolean(options.audio);
+  const wantVideo = Boolean(options.video);
+
+  if (wantAudio) {
+    const permState = await probePermissionState("microphone");
+    if (permState === "denied") {
+      throw new Error("Mikrofon izni kalıcı olarak reddedilmiş. Cihaz veya site ayarlarından aç.");
+    }
+  }
+
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error("Mikrofon erişimi bu cihazda desteklenmiyor veya bağlantı güvenli değil.");
   }
+
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    return localStream;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: wantAudio, video: wantVideo });
+    return stream;
   } catch (err) {
     if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
       throw new Error("Mikrofon izni verilmedi. Uygulama izinlerini kontrol et.");
     }
+    if (err && err.name === "NotFoundError") {
+      throw new Error("Cihazda aktif mikrofon bulunamadı.");
+    }
     throw err;
   }
+}
+
+async function ensureLocalAudio() {
+  if (localStream) {
+    const hasLiveTrack = localStream.getAudioTracks().some(t => t.readyState === "live");
+    if (hasLiveTrack) return localStream;
+    localStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    localStream = null;
+  }
+  localStream = await requestMediaPermissions({ audio: true, video: false });
+  return localStream;
 }
 
 function createPeerConnection(callId, remoteUser, localRole) {
