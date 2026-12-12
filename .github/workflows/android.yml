@@ -44,18 +44,20 @@ jobs:
             sed -i '/<manifest[^>]*>/a \    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
           fi
 
-      - name: Grant WebView audio capture permission in MainActivity
+      - name: Configure WebView audio permission in MainActivity
         run: |
-          MAIN_JAVA="android/app/src/main/java/com/aydemiralp2014/vibechat/MainActivity.java"
-          if [ -f "$MAIN_JAVA" ]; then
+          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_JAVA" ]; then
             cat << 'EOF' > "$MAIN_JAVA"
 package com.aydemiralp2014.vibechat;
 
 import android.Manifest;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -63,17 +65,25 @@ public class MainActivity extends BridgeActivity {
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
 
-    ActivityCompat.requestPermissions(
-      this,
-      new String[]{ Manifest.permission.RECORD_AUDIO },
-      1001
-    );
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+        != PackageManager.PERMISSION_GRANTED) {
+      ActivityCompat.requestPermissions(
+        this,
+        new String[]{ Manifest.permission.RECORD_AUDIO },
+        1001
+      );
+    }
 
-    if (this.bridge != null && this.bridge.getWebView() != null) {
-      this.bridge.getWebView().setWebChromeClient(new WebChromeClient() {
+    if (this.getBridge() != null && this.getBridge().getWebView() != null) {
+      this.getBridge().getWebView().setWebChromeClient(new WebChromeClient() {
         @Override
         public void onPermissionRequest(final PermissionRequest request) {
-          runOnUiThread(() -> request.grant(request.getResources()));
+          runOnUiThread(() -> {
+            try {
+              request.grant(request.getResources());
+            } catch (Exception ignored) {
+            }
+          });
         }
       });
     }
