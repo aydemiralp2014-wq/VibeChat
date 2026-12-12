@@ -159,6 +159,12 @@
     flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
     color: var(--muted); gap: 8px; padding: 24px; text-align: center; font-size: 14px;
   }
+  #activeRight {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
   .msg-stream {
     flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 5px;
   }
@@ -344,7 +350,7 @@
       <div><b>Bir sohbet seç veya kullanıcı adıyla sohbet başlat</b></div>
     </div>
 
-    <div id="activeRight" class="hidden" style="display:none;flex:1;min-height:0;flex-direction:column">
+    <div id="activeRight" class="hidden">
       <div class="conv-top">
         <div class="conv-user">
           <button type="button" class="btn ghost sm" style="margin:0" id="mobileBackBtn">←</button>
@@ -466,16 +472,31 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
 const $ = (id) => document.getElementById(id);
+
 let serverOffset = 0;
 db.ref(".info/serverTimeOffset").on("value", (s) => { serverOffset = s.val() || 0; });
 const serverNow = () => Date.now() + serverOffset;
+const nowStamp = () => firebase.database.ServerValue.TIMESTAMP;
 
+function setActiveRightVisible(visible) {
+  const activeBox = $("activeRight");
+  activeBox.classList.toggle("hidden", !visible);
+}
+
+// Not: Farkli NAT/mobil aglarda %100 baglanti icin uretim ortaminda TURN sunucusu (urls: "turn:...", username, credential) eklenmelidir.
 const rtcConfig = {
   iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" }
-  ]
+    {
+      urls: [
+        "stun:stun.l.google.com:19302",
+        "stun:stun1.l.google.com:19302",
+        "stun:stun2.l.google.com:19302"
+      ]
+    }
+  ],
+  iceCandidatePoolSize: 10,
+  bundlePolicy: "max-bundle",
+  rtcpMuxPolicy: "require"
 };
 
 let currentUser = null;
@@ -488,7 +509,6 @@ let currentIsGroup = false;
 let currentGroupMeta = null;
 let chatMsgsRef = null;
 let chatMsgsQuery = null;
-let legacyMsgsQuery = null;
 let chatTypingRef = null;
 let myTypingRef = null;
 let peerAccountRef = null;
@@ -504,6 +524,7 @@ let chatsListenerRef = null;
 let longPressTarget = null;
 let suppressNextRowClick = false;
 const renderedMsgs = new Map();
+const pendingMsgOrder = new Map();
 
 let incomingCallsRef = null;
 let activeCallRef = null;
@@ -513,9 +534,11 @@ let pc = null;
 let localStream = null;
 let micMuted = false;
 let pendingIncomingCall = null;
+let incomingCallTimer = null;
+let activeCallTimer = null;
+let callActionInFlight = false;
 let processedIceKeys = new Set();
 let pendingIceCandidates = [];
-let callTimer = null;
 
 function showScreen(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
@@ -647,7 +670,7 @@ async function handleAuth(mode) {
       const passHash = await hashPass(pass, user);
       const tx = await accRef.transaction((cur) => {
         if (cur && cur.passHash) return;
-        return { username: user, passHash, online: true, lastSeen: Date.now() };
+        return { username: user, passHash, online: true, lastSeen: serverNow() };
       });
       if (!tx.committed) {
         $("authErr").textContent = "Bu kullanıcı adı zaten kayıtlı. Giriş Yap'ı kullan.";
@@ -670,7 +693,7 @@ async function handleAuth(mode) {
       }
       await accRef.update({
         online: true,
-        lastSeen: firebase.database.ServerValue.TIMESTAMP
+        lastSeen: nowStamp()
       });
       setAuthLoading(false);
       completeLogin(user);
@@ -690,7 +713,7 @@ function completeLogin(username) {
 
   const ref = db.ref("accounts/" + username);
   ref.child("online").onDisconnect().set(false);
-  ref.child("lastSeen").onDisconnect().set(firebase.database.ServerValue.TIMESTAMP);
+  ref.child("lastSeen").onDisconnect().set(nowStamp());
 
   showScreen("mainScreen");
   subscribeMyChats(username);
@@ -705,7 +728,7 @@ $("loginPass").addEventListener("keydown", (e) => {
 
 $("logoutBtn").addEventListener("click", async () => {
   cleanupChatListeners();
-  cleanupCallState(true);
+  await hangupCurrentCall();
   closeGroupModal();
   closeGroupInfoModal();
   closeRowActionSheet();
@@ -723,7 +746,7 @@ $("logoutBtn").addEventListener("click", async () => {
     ref.child("lastSeen").onDisconnect().cancel().catch(() => {});
     await ref.update({
       online: false,
-      lastSeen: firebase.database.ServerValue.TIMESTAMP
+      lastSeen: nowStamp()
     }).catch(() => {});
   }
   localStorage.removeItem("saved_chat_user");
@@ -736,8 +759,7 @@ $("logoutBtn").addEventListener("click", async () => {
   $("listArea").innerHTML = "";
   $("msgStream").innerHTML = "";
   $("emptyRight").classList.remove("hidden");
-  $("activeRight").classList.add("hidden");
-  $("activeRight").style.display = "none";
+  setActiveRightVisible(false);
   $("leftCol").classList.remove("hide-mobile");
   $("rightCol").classList.add("hide-mobile");
   showScreen("authScreen");
@@ -797,12 +819,44 @@ async function deleteChatItem(chatItem) {
   if (!currentUser || !chatItem || !chatItem.chatKey) return;
   try {
     if (chatItem.isGroup) {
-      await db.ref("groups/" + chatItem.chatKey + "/members/" + currentUser.username).remove().catch(() => {});
-      db.ref("messages/" + chatItem.chatKey).push({
-        from: currentUser.username, type: "system",
-        text: currentUser.username + " gruptan ayrıldı.", ts: firebase.database.ServerValue.TIMESTAMP
-      }).catch(() => {});
+      const groupId = chatItem.chatKey;
+      const memberRef = db.ref(`groups/${groupId}/members/${currentUser.username}`);
+      const adminRef = db.ref(`groups/${groupId}/admins/${currentUser.username}`);
+      await Promise.all([
+        memberRef.remove().catch(() => {}),
+        adminRef.remove().catch(() => {})
+      ]);
+
+      const grpSnap = await db.ref(`groups/${groupId}`).once("value");
+      const grpData = grpSnap.val() || {};
+      const remainingMembers = Object.keys(grpData.members || {});
+      const now = nowStamp();
+
+      if (remainingMembers.length === 0) {
+        await Promise.all([
+          db.ref(`groups/${groupId}`).remove().catch(() => {}),
+          db.ref(`messages/${groupId}`).remove().catch(() => {}),
+          db.ref(`typing/${groupId}`).remove().catch(() => {})
+        ]);
+      } else {
+        const leaveText = `${currentUser.username} gruptan ayrıldı.`;
+        await db.ref(`messages/${groupId}`).push({
+          from: currentUser.username,
+          type: "system",
+          text: leaveText,
+          ts: now
+        });
+
+        const updates = {};
+        remainingMembers.forEach((u) => {
+          updates[`userChats/${u}/${groupId}/memberCount`] = remainingMembers.length;
+          updates[`userChats/${u}/${groupId}/lastMessage`] = leaveText;
+          updates[`userChats/${u}/${groupId}/updatedAt`] = now;
+        });
+        await db.ref().update(updates);
+      }
     }
+
     await db.ref("userChats/" + currentUser.username + "/" + chatItem.chatKey).remove();
     chatsCache = chatsCache.filter(c => c.chatKey !== chatItem.chatKey);
     if (currentChatKey === chatItem.chatKey) {
@@ -811,8 +865,7 @@ async function deleteChatItem(chatItem) {
       currentChatKey = null;
       currentIsGroup = false;
       $("msgStream").innerHTML = "";
-      $("activeRight").classList.add("hidden");
-      $("activeRight").style.display = "none";
+      setActiveRightVisible(false);
       $("emptyRight").classList.remove("hidden");
       $("leftCol").classList.remove("hide-mobile");
       $("rightCol").classList.add("hide-mobile");
@@ -890,10 +943,12 @@ function renderLeftList() {
     `;
 
     let pressTimer = null;
-    let moved = false;
+    let startX = 0;
+    let startY = 0;
 
-    const startPress = () => {
-      moved = false;
+    const startPress = (e) => {
+      startX = typeof e.clientX === "number" ? e.clientX : 0;
+      startY = typeof e.clientY === "number" ? e.clientY : 0;
       suppressNextRowClick = false;
       clearTimeout(pressTimer);
       pressTimer = setTimeout(() => {
@@ -902,21 +957,34 @@ function renderLeftList() {
       }, 520);
     };
 
+    const handleMove = (e) => {
+      if (!pressTimer) return;
+      const dx = typeof e.clientX === "number" ? Math.abs(e.clientX - startX) : 0;
+      const dy = typeof e.clientY === "number" ? Math.abs(e.clientY - startY) : 0;
+      if (dx > 8 || dy > 8) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        suppressNextRowClick = true;
+        setTimeout(() => { suppressNextRowClick = false; }, 120);
+      }
+    };
+
     const cancelPress = () => {
       clearTimeout(pressTimer);
+      pressTimer = null;
     };
 
     row.addEventListener("pointerdown", startPress);
-    row.addEventListener("pointermove", () => {
-      if (!moved) {
-        moved = true;
-        cancelPress();
-      }
-    });
+    row.addEventListener("pointermove", handleMove);
     row.addEventListener("pointerup", cancelPress);
-    row.addEventListener("pointercancel", cancelPress);
+    row.addEventListener("pointercancel", () => {
+      cancelPress();
+      suppressNextRowClick = true;
+      setTimeout(() => { suppressNextRowClick = false; }, 120);
+    });
     row.addEventListener("contextmenu", (e) => {
       e.preventDefault();
+      cancelPress();
       suppressNextRowClick = true;
       openRowActionSheet(c);
     });
@@ -1127,7 +1195,7 @@ async function createGroupChat() {
     allMembers.forEach(u => { membersMap[u] = true; });
 
     const groupId = "grp_" + db.ref("groups").push().key;
-    const now = firebase.database.ServerValue.TIMESTAMP;
+    const now = nowStamp();
     const sysText = `${currentUser.username} "${groupName}" grubunu oluşturdu.`;
 
     await db.ref("groups/" + groupId).set({
@@ -1201,7 +1269,7 @@ async function startChatFromInput() {
     }
 
     const chatKey = pairKey(currentUser.username, target);
-    const ts = firebase.database.ServerValue.TIMESTAMP;
+    const ts = nowStamp();
     await db.ref("userChats/" + currentUser.username + "/" + chatKey).update({
       peer: target,
       peerName: target,
@@ -1237,12 +1305,12 @@ function cleanupChatListeners() {
     myTypingRef = null;
   }
   if (chatMsgsQuery) { chatMsgsQuery.off(); chatMsgsQuery = null; }
-  if (legacyMsgsQuery) { legacyMsgsQuery.off(); legacyMsgsQuery = null; }
   if (chatMsgsRef) { chatMsgsRef.off(); chatMsgsRef = null; }
   if (chatTypingRef) { chatTypingRef.off(); chatTypingRef = null; }
   if (peerAccountRef) { peerAccountRef.off(); peerAccountRef = null; }
   if (groupMetaRef) { groupMetaRef.off(); groupMetaRef = null; }
   renderedMsgs.clear();
+  pendingMsgOrder.clear();
   peerOnline = false;
   typingSent = false;
   currentGroupMeta = null;
@@ -1252,9 +1320,7 @@ function prepareRightPane(title, avatarText, presenceText, showCallBtn) {
   db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
 
   $("emptyRight").classList.add("hidden");
-  const activeBox = $("activeRight");
-  activeBox.classList.remove("hidden");
-  activeBox.style.display = "flex";
+  setActiveRightVisible(true);
 
   $("leftCol").classList.add("hide-mobile");
   $("rightCol").classList.remove("hide-mobile");
@@ -1269,15 +1335,55 @@ function prepareRightPane(title, avatarText, presenceText, showCallBtn) {
   updateFavButtonLabel();
 }
 
+function compareMsgRecords(a, b) {
+  const tsA = Number(a.data && a.data.ts) || 0;
+  const tsB = Number(b.data && b.data.ts) || 0;
+  if (tsA !== tsB) return tsA - tsB;
+  return String(a.id).localeCompare(String(b.id));
+}
+
+function syncMsgStreamOrder() {
+  const box = $("msgStream");
+  if (!box) return;
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  const entries = [...renderedMsgs.entries()].map(([id, entry]) => ({ id, ...entry }));
+  entries.sort(compareMsgRecords);
+
+  const fragment = document.createDocumentFragment();
+  entries.forEach((entry) => {
+    fragment.appendChild(entry.el);
+  });
+  box.appendChild(fragment);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
 function attachMessageStream(peerUsername) {
+  const activeKeyAtBind = currentChatKey;
   chatMsgsQuery = chatMsgsRef.limitToLast(200);
 
   const handleSnap = (snap) => {
+    if (currentChatKey !== activeKeyAtBind) return;
     const id = snap.key;
     const m = snap.val();
     if (!m || !m.text) return;
+
+    const record = { id, data: m, isLegacy: false };
+    if (typeof m.ts !== "number") {
+      pendingMsgOrder.set(id, record);
+      setTimeout(() => {
+        if (currentChatKey !== activeKeyAtBind) return;
+        const pending = pendingMsgOrder.get(id);
+        if (pending && !renderedMsgs.has(id)) {
+          pendingMsgOrder.delete(id);
+          addMsgToView(id, pending.data, false);
+        }
+      }, 150);
+      return;
+    }
+
+    pendingMsgOrder.delete(id);
     if (renderedMsgs.has(id)) return;
-    addMsgToView(id, m);
+    addMsgToView(id, m, false);
     if (!currentIsGroup && m.from !== currentUser.username && !m.read && !document.hidden) {
       chatMsgsRef.child(id).update({ read: true }).catch(() => {});
       db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
@@ -1286,23 +1392,28 @@ function attachMessageStream(peerUsername) {
 
   chatMsgsQuery.on("child_added", handleSnap);
   chatMsgsQuery.on("child_changed", (snap) => {
+    if (currentChatKey !== activeKeyAtBind) return;
     const id = snap.key;
     const m = snap.val();
     const entry = renderedMsgs.get(id);
     if (!entry || !m) return;
+    const prevTs = Number(entry.data && entry.data.ts) || 0;
     entry.data = m;
     paintCheck(entry.checkEl, m);
+    if (typeof m.ts === "number" && Number(m.ts) !== prevTs) {
+      syncMsgStreamOrder();
+    }
   });
 
   if (!currentIsGroup && peerUsername) {
     legacyPairKeys(currentUser.username, peerUsername).forEach((oldKey) => {
-      if (!oldKey || oldKey === currentChatKey) return;
+      if (!oldKey || oldKey === activeKeyAtBind) return;
       db.ref("messages/" + oldKey).limitToLast(200).once("value").then((snap) => {
-        if (!snap.exists() || currentChatKey !== pairKey(currentUser.username, peerUsername)) return;
+        if (!snap.exists() || currentChatKey !== activeKeyAtBind) return;
         snap.forEach((child) => {
           const val = child.val();
           if (val && val.text) {
-            addMsgToView("legacy_" + child.key, val);
+            addMsgToView("legacy_" + child.key, val, true);
           }
         });
       }).catch(() => {});
@@ -1419,9 +1530,13 @@ function paintCheck(el, m) {
   }
 }
 
-function addMsgToView(id, m) {
-  const box = $("msgStream");
-  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || m.from === currentUser.username;
+function addMsgToView(id, m, isLegacy = false) {
+  if (!currentUser || renderedMsgs.has(id)) return;
+  if (isLegacy && renderedMsgs.has(id.replace(/^legacy_/, ""))) return;
+
+  let el = null;
+  let checkEl = null;
+
   if (m.type === "system") {
     const sysWrap = document.createElement("div");
     sysWrap.className = "msg-item system";
@@ -1429,46 +1544,45 @@ function addMsgToView(id, m) {
     bubble.className = "msg-bubble";
     bubble.textContent = m.text;
     sysWrap.appendChild(bubble);
-    box.appendChild(sysWrap);
-    renderedMsgs.set(id, { data: m, checkEl: null });
-    if (stick) box.scrollTop = box.scrollHeight;
-    return;
+    el = sysWrap;
+  } else {
+    const mine = m.from === currentUser.username;
+    const wrap = document.createElement("div");
+    wrap.className = "msg-item " + (mine ? "mine" : "other");
+
+    if (currentIsGroup && !mine && m.from) {
+      const senderEl = document.createElement("div");
+      senderEl.className = "msg-sender";
+      senderEl.textContent = "@" + m.from;
+      wrap.appendChild(senderEl);
+    }
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg-bubble";
+    bubble.textContent = m.text;
+    wrap.appendChild(bubble);
+
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    const tSpan = document.createElement("span");
+    tSpan.textContent = typeof m.ts === "number"
+      ? new Date(m.ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+      : "";
+    meta.appendChild(tSpan);
+
+    if (mine && !currentIsGroup) {
+      checkEl = document.createElement("span");
+      checkEl.className = "check";
+      paintCheck(checkEl, m);
+      meta.appendChild(checkEl);
+    }
+
+    wrap.appendChild(meta);
+    el = wrap;
   }
 
-  const mine = m.from === currentUser.username;
-  const wrap = document.createElement("div");
-  wrap.className = "msg-item " + (mine ? "mine" : "other");
-
-  if (currentIsGroup && !mine && m.from) {
-    const senderEl = document.createElement("div");
-    senderEl.className = "msg-sender";
-    senderEl.textContent = "@" + m.from;
-    wrap.appendChild(senderEl);
-  }
-
-  const bubble = document.createElement("div");
-  bubble.className = "msg-bubble";
-  bubble.textContent = m.text;
-  wrap.appendChild(bubble);
-
-  const meta = document.createElement("div");
-  meta.className = "msg-meta";
-  const tSpan = document.createElement("span");
-  tSpan.textContent = m.ts ? new Date(m.ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) : "";
-  meta.appendChild(tSpan);
-
-  let checkEl = null;
-  if (mine && !currentIsGroup) {
-    checkEl = document.createElement("span");
-    checkEl.className = "check";
-    paintCheck(checkEl, m);
-    meta.appendChild(checkEl);
-  }
-
-  wrap.appendChild(meta);
-  box.appendChild(wrap);
-  renderedMsgs.set(id, { data: m, checkEl });
-  if (stick) box.scrollTop = box.scrollHeight;
+  renderedMsgs.set(id, { data: m, el, checkEl, isLegacy });
+  syncMsgStreamOrder();
 }
 
 function setTyping(val) {
@@ -1497,7 +1611,7 @@ $("msgForm").addEventListener("submit", async (e) => {
   setTyping(false);
 
   try {
-    const now = firebase.database.ServerValue.TIMESTAMP;
+    const now = nowStamp();
     await chatMsgsRef.push({
       from: currentUser.username,
       text,
@@ -1571,32 +1685,77 @@ function hideCallModal() {
   $("activeCallBtns").style.display = "flex";
 }
 
+function clearIncomingTimer() {
+  clearTimeout(incomingCallTimer);
+  incomingCallTimer = null;
+}
+
+function clearActiveCallTimer() {
+  clearTimeout(activeCallTimer);
+  activeCallTimer = null;
+}
+
+function cancelCallDisconnectHandlers(callId, peer) {
+  if (!currentUser || !callId) return;
+  db.ref(`calls/${currentUser.username}/${callId}/status`).onDisconnect().cancel().catch(() => {});
+  if (peer) {
+    db.ref(`calls/${peer}/${callId}/status`).onDisconnect().cancel().catch(() => {});
+  }
+}
+
+async function removeCallNodes(callId, peer) {
+  if (!currentUser || !callId) return;
+  const tasks = [db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {})];
+  if (peer) {
+    tasks.push(db.ref(`calls/${peer}/${callId}`).remove().catch(() => {}));
+  }
+  await Promise.all(tasks);
+}
+
 function cleanupCallState(removeRemoteSignal) {
-  clearTimeout(callTimer);
+  clearIncomingTimer();
+  clearActiveCallTimer();
+
+  const prevCallId = activeCallId || (pendingIncomingCall && pendingIncomingCall.callId) || null;
+  const prevPeer = activeCallPeer || (pendingIncomingCall && pendingIncomingCall.from) || null;
+
+  if (prevCallId) {
+    cancelCallDisconnectHandlers(prevCallId, prevPeer);
+  }
+
   if (activeCallRef) {
     activeCallRef.off();
-    if (removeRemoteSignal && activeCallId && currentUser) {
-      db.ref("calls/" + currentUser.username + "/" + activeCallId).remove().catch(() => {});
-      if (activeCallPeer) {
-        db.ref("calls/" + activeCallPeer + "/" + activeCallId).remove().catch(() => {});
-      }
-    }
     activeCallRef = null;
   }
+
+  if (removeRemoteSignal && prevCallId) {
+    removeCallNodes(prevCallId, prevPeer);
+  }
+
   if (pc) {
-    try { pc.close(); } catch (_) {}
+    try {
+      pc.onconnectionstatechange = null;
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.close();
+    } catch (_) {}
     pc = null;
   }
   if (localStream) {
-    localStream.getTracks().forEach(t => t.stop());
+    localStream.getTracks().forEach(t => {
+      try { t.stop(); } catch (_) {}
+    });
     localStream = null;
   }
   const audioEl = $("remoteAudio");
   if (audioEl) {
-    audioEl.pause();
-    audioEl.srcObject = null;
+    try {
+      audioEl.pause();
+      audioEl.srcObject = null;
+    } catch (_) {}
   }
   micMuted = false;
+  callActionInFlight = false;
   $("muteCallBtn").textContent = "Mikrofon Açık";
   activeCallId = null;
   activeCallPeer = null;
@@ -1634,10 +1793,17 @@ async function queueOrAddIceCandidate(keyId, cand) {
 async function ensureLocalAudio() {
   if (localStream) return localStream;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error("Mikrofon erişimi bu cihazda desteklenmiyor veya site HTTPS değil.");
+    throw new Error("Mikrofon erişimi bu cihazda desteklenmiyor veya bağlantı güvenli değil.");
   }
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-  return localStream;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return localStream;
+  } catch (err) {
+    if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+      throw new Error("Mikrofon izni verilmedi. Uygulama izinlerini kontrol et.");
+    }
+    throw err;
+  }
 }
 
 function createPeerConnection(callId, remoteUser, localRole) {
@@ -1660,12 +1826,12 @@ function createPeerConnection(callId, remoteUser, localRole) {
   conn.onconnectionstatechange = () => {
     if (conn !== pc) return;
     if (conn.connectionState === "connected") {
+      clearActiveCallTimer();
       $("callStatusText").textContent = "Bağlandı";
       const audioEl = $("remoteAudio");
       if (audioEl && audioEl.srcObject) audioEl.play().catch(() => {});
-    }
-    if (conn.connectionState === "failed") {
-      toast("Ses bağlantısı kurulamadı.");
+    } else if (conn.connectionState === "failed" || conn.connectionState === "disconnected") {
+      toast("Ses bağlantısı koptu.");
       hangupCurrentCall();
     }
   };
@@ -1673,110 +1839,197 @@ function createPeerConnection(callId, remoteUser, localRole) {
 }
 
 async function startVoiceCall() {
-  if (!currentUser || currentIsGroup || !currentPeer) return;
+  if (!currentUser || currentIsGroup || !currentPeer || callActionInFlight) return;
+
   if (activeCallId || pendingIncomingCall) {
     toast("Zaten aktif bir arama var.");
     return;
   }
 
+  callActionInFlight = true;
   const target = currentPeer;
-  const callId = "call_" + Date.now() + "_" + currentUser.username;
+  const callId = "call_" + serverNow() + "_" + currentUser.username;
+
   activeCallId = callId;
   activeCallPeer = target;
+
   processedIceKeys.clear();
   pendingIceCandidates = [];
 
+  const callerRef = db.ref(`calls/${currentUser.username}/${callId}`);
+  const receiverRef = db.ref(`calls/${target}/${callId}`);
+
   try {
     await ensureLocalAudio();
+    if (activeCallId !== callId) {
+      callActionInFlight = false;
+      return;
+    }
+
     showCallModal(target, "Aranıyor...", false);
 
-    pc = createPeerConnection(callId, target, "caller");
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-
-    const callPayload = {
+    const initialData = {
       callId,
       from: currentUser.username,
       to: target,
-      status: "ringing",
-      offer: { type: offer.type, sdp: offer.sdp },
-      ts: firebase.database.ServerValue.TIMESTAMP
+      status: "preparing",
+      ts: nowStamp()
     };
 
-    await db.ref(`calls/${target}/${callId}`).set(callPayload);
-    await db.ref(`calls/${currentUser.username}/${callId}`).set(callPayload);
-    clearTimeout(callTimer);
-    callTimer = setTimeout(async () => {
+    await Promise.all([
+      callerRef.set(initialData),
+      receiverRef.set(initialData)
+    ]);
+
+    callerRef.child("status").onDisconnect().set("ended").catch(() => {});
+    receiverRef.child("status").onDisconnect().set("ended").catch(() => {});
+
+    pc = createPeerConnection(callId, target, "caller");
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    const offerData = {
+      type: offer.type,
+      sdp: offer.sdp
+    };
+
+    await Promise.all([
+      callerRef.update({
+        status: "ringing",
+        offer: offerData
+      }),
+      receiverRef.update({
+        status: "ringing",
+        offer: offerData
+      })
+    ]);
+
+    callActionInFlight = false;
+
+    clearActiveCallTimer();
+    activeCallTimer = setTimeout(async () => {
       if (activeCallId === callId && pc && !pc.currentRemoteDescription) {
-        toast("Cevap verilmedi");
+        toast("Cevap verilmedi.");
         await hangupCurrentCall();
       }
     }, 45000);
 
-    activeCallRef = db.ref(`calls/${currentUser.username}/${callId}`);
+    activeCallRef = callerRef;
+
     activeCallRef.on("value", async (snap) => {
+      if (activeCallId !== callId || !pc) return;
+
       const data = snap.val();
+
       if (!data) {
         cleanupCallState(false);
         return;
       }
+
       if (data.status === "rejected") {
-        toast("Arama reddedildi");
+        toast("Arama reddedildi.");
         cleanupCallState(true);
         return;
       }
+
       if (data.status === "ended") {
-        toast("Arama kapatıldı");
+        toast("Arama kapatıldı.");
         cleanupCallState(true);
         return;
       }
-      if (data.answer && pc && !pc.currentRemoteDescription) {
-        await pc.setRemoteDescription(new RTCSessionDescription(data.answer)).catch(() => {});
-        await flushPendingIceCandidates();
-        clearTimeout(callTimer);
-        $("callStatusText").textContent = "Bağlandı";
+
+      if (data.answer && !pc.currentRemoteDescription) {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+          await flushPendingIceCandidates();
+          $("callStatusText").textContent = pc.connectionState === "connected" ? "Bağlandı" : "Bağlanıyor...";
+        } catch (err) {
+          console.error("Cevap alma hatası:", err);
+        }
       }
-      const candMap = (data.candidates && data.candidates.callee) || {};
-      for (const [k, c] of Object.entries(candMap)) {
-        await queueOrAddIceCandidate("callee_" + k, c);
+
+      const candidates = (data.candidates && data.candidates.callee) || {};
+      for (const [key, candidate] of Object.entries(candidates)) {
+        await queueOrAddIceCandidate("callee_" + key, candidate);
       }
     });
   } catch (err) {
-    console.error(err);
-    toast("Arama başlatılamadı: " + (err && err.message ? err.message : "Mikrofon izni gerekli"));
-    cleanupCallState(true);
+    console.error("Sesli arama hatası:", err);
+    toast("Arama başlatılamadı: " + (err && err.message ? err.message : "Bağlantı hatası"));
+    cancelCallDisconnectHandlers(callId, target);
+    await removeCallNodes(callId, target);
+    cleanupCallState(false);
   }
 }
 
 function subscribeIncomingCalls(username) {
   if (incomingCallsRef) incomingCallsRef.off();
+
   incomingCallsRef = db.ref("calls/" + username);
+
   incomingCallsRef.on("child_added", (snap) => {
     const data = snap.val();
-    if (!data || data.to !== username || data.status !== "ringing") return;
-    if (serverNow() - (Number(data.ts) || 0) > 60000) {
+    if (!data || data.to !== username) return;
+
+    if (serverNow() - (Number(data.ts) || 0) > 60000 && data.status !== "accepted") {
       snap.ref.remove().catch(() => {});
       return;
     }
-    if (activeCallId || pendingIncomingCall) return;
-    pendingIncomingCall = data;
-    showCallModal(data.from, "Gelen sesli arama...", true);
-    clearTimeout(callTimer);
-    callTimer = setTimeout(() => {
-      if (pendingIncomingCall && pendingIncomingCall.callId === data.callId) {
-        toast("Cevapsız arama: " + data.from);
-        db.ref(`calls/${username}/${data.callId}`).remove().catch(() => {});
-        cleanupCallState(false);
-      }
-    }, 45000);
+
+    if (data.status === "ringing" && !activeCallId && !pendingIncomingCall) {
+      pendingIncomingCall = data;
+      showCallModal(data.from, "Gelen sesli arama...", true);
+
+      clearIncomingTimer();
+      incomingCallTimer = setTimeout(() => {
+        if (pendingIncomingCall && pendingIncomingCall.callId === data.callId) {
+          toast("Cevapsız arama: " + data.from);
+          const caller = pendingIncomingCall.from;
+          const callId = pendingIncomingCall.callId;
+          cleanupCallState(false);
+          if (caller) {
+            db.ref(`calls/${caller}/${callId}/status`).set("ended").catch(() => {});
+          }
+          snap.ref.remove().catch(() => {});
+        }
+      }, 45000);
+    }
   });
 
   incomingCallsRef.on("child_changed", (snap) => {
     const data = snap.val();
-    if (!data) return;
-    if (pendingIncomingCall && pendingIncomingCall.callId === data.callId && data.status === "ended") {
-      toast("Arayan kapattı");
-      cleanupCallState(true);
+    if (!data || data.to !== username) return;
+
+    if (pendingIncomingCall && pendingIncomingCall.callId === data.callId) {
+      if (data.status === "ended" || data.status === "rejected") {
+        toast(data.status === "rejected" ? "Arama reddedildi." : "Arama sonlandı.");
+        cleanupCallState(false);
+        return;
+      }
+    }
+
+    if (data.status === "ringing" && !activeCallId && !pendingIncomingCall) {
+      if (serverNow() - (Number(data.ts) || 0) > 60000) {
+        snap.ref.remove().catch(() => {});
+        return;
+      }
+      pendingIncomingCall = data;
+      showCallModal(data.from, "Gelen sesli arama...", true);
+
+      clearIncomingTimer();
+      incomingCallTimer = setTimeout(() => {
+        if (pendingIncomingCall && pendingIncomingCall.callId === data.callId) {
+          toast("Cevapsız arama: " + data.from);
+          const caller = pendingIncomingCall.from;
+          const callId = pendingIncomingCall.callId;
+          cleanupCallState(false);
+          if (caller) {
+            db.ref(`calls/${caller}/${callId}/status`).set("ended").catch(() => {});
+          }
+          snap.ref.remove().catch(() => {});
+        }
+      }, 45000);
     }
   });
 
@@ -1789,12 +2042,14 @@ function subscribeIncomingCalls(username) {
 }
 
 async function acceptIncomingCall() {
-  if (!pendingIncomingCall || !currentUser) return;
+  if (!pendingIncomingCall || !currentUser || callActionInFlight) return;
+  callActionInFlight = true;
+
   const callData = pendingIncomingCall;
   const callId = callData.callId;
   const caller = callData.from;
 
-  clearTimeout(callTimer);
+  clearIncomingTimer();
   pendingIncomingCall = null;
   activeCallId = callId;
   activeCallPeer = caller;
@@ -1803,7 +2058,15 @@ async function acceptIncomingCall() {
 
   try {
     await ensureLocalAudio();
+    if (activeCallId !== callId) {
+      callActionInFlight = false;
+      return;
+    }
+
     showCallModal(caller, "Bağlanıyor...", false);
+
+    db.ref(`calls/${currentUser.username}/${callId}/status`).onDisconnect().set("ended").catch(() => {});
+    db.ref(`calls/${caller}/${callId}/status`).onDisconnect().set("ended").catch(() => {});
 
     pc = createPeerConnection(callId, caller, "callee");
     await pc.setRemoteDescription(new RTCSessionDescription(callData.offer));
@@ -1812,20 +2075,24 @@ async function acceptIncomingCall() {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
 
-    await db.ref(`calls/${caller}/${callId}`).update({
-      status: "accepted",
-      answer: { type: answer.type, sdp: answer.sdp }
-    });
-    await db.ref(`calls/${currentUser.username}/${callId}`).update({
-      status: "accepted"
-    });
+    await Promise.all([
+      db.ref(`calls/${caller}/${callId}`).update({
+        status: "accepted",
+        answer: { type: answer.type, sdp: answer.sdp }
+      }),
+      db.ref(`calls/${currentUser.username}/${callId}`).update({
+        status: "accepted"
+      })
+    ]);
 
-    $("callStatusText").textContent = "Bağlandı";
+    callActionInFlight = false;
+    $("callStatusText").textContent = pc.connectionState === "connected" ? "Bağlandı" : "Bağlanıyor...";
 
     activeCallRef = db.ref(`calls/${currentUser.username}/${callId}`);
     activeCallRef.on("value", async (snap) => {
+      if (activeCallId !== callId) return;
       const data = snap.val();
-      if (!data || data.status === "ended") {
+      if (!data || data.status === "ended" || data.status === "rejected") {
         toast("Arama sonlandı");
         cleanupCallState(true);
         return;
@@ -1838,31 +2105,89 @@ async function acceptIncomingCall() {
   } catch (err) {
     console.error(err);
     toast("Arama yanıtlanamadı: " + (err && err.message ? err.message : "Hata"));
+    cancelCallDisconnectHandlers(callId, caller);
+    await db.ref(`calls/${caller}/${callId}/status`).set("rejected").catch(() => {});
     cleanupCallState(true);
   }
 }
 
 async function rejectIncomingCall() {
-  if (!pendingIncomingCall || !currentUser) return;
+  if (!pendingIncomingCall || !currentUser || callActionInFlight) return;
+  callActionInFlight = true;
+
   const callId = pendingIncomingCall.callId;
   const caller = pendingIncomingCall.from;
-  await db.ref(`calls/${caller}/${callId}/status`).set("rejected").catch(() => {});
-  await db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {});
+  cancelCallDisconnectHandlers(callId, caller);
+  clearIncomingTimer();
+  pendingIncomingCall = null;
+  hideCallModal();
+
+  await Promise.all([
+    caller ? db.ref(`calls/${caller}/${callId}/status`).set("rejected").catch(() => {}) : Promise.resolve(),
+    db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {})
+  ]);
+
+  callActionInFlight = false;
   cleanupCallState(false);
 }
 
 async function hangupCurrentCall() {
-  if (!currentUser || !activeCallId) {
+  if (callActionInFlight && !activeCallId) {
     cleanupCallState(false);
     return;
   }
+  callActionInFlight = true;
+
   const callId = activeCallId;
   const peer = activeCallPeer;
+
+  if (!currentUser || !callId) {
+    cleanupCallState(false);
+    return;
+  }
+
+  cancelCallDisconnectHandlers(callId, peer);
+  clearActiveCallTimer();
+  activeCallId = null;
+  activeCallPeer = null;
+
+  if (activeCallRef) {
+    activeCallRef.off();
+    activeCallRef = null;
+  }
+  if (pc) {
+    try {
+      pc.onconnectionstatechange = null;
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.close();
+    } catch (_) {}
+    pc = null;
+  }
+  if (localStream) {
+    localStream.getTracks().forEach(t => {
+      try { t.stop(); } catch (_) {}
+    });
+    localStream = null;
+  }
+  const audioEl = $("remoteAudio");
+  if (audioEl) {
+    try {
+      audioEl.pause();
+      audioEl.srcObject = null;
+    } catch (_) {}
+  }
+  micMuted = false;
+  $("muteCallBtn").textContent = "Mikrofon Açık";
+  processedIceKeys.clear();
+  pendingIceCandidates = [];
+  hideCallModal();
+
   if (peer) {
     await db.ref(`calls/${peer}/${callId}/status`).set("ended").catch(() => {});
   }
-  await db.ref(`calls/${currentUser.username}/${callId}`).remove().catch(() => {});
-  cleanupCallState(false);
+  await removeCallNodes(callId, peer);
+  callActionInFlight = false;
 }
 
 $("callPeerBtn").addEventListener("click", startVoiceCall);
@@ -1883,10 +2208,16 @@ $("mobileBackBtn").addEventListener("click", () => {
 
 window.addEventListener("pagehide", () => {
   if (myTypingRef) myTypingRef.set(false).catch(() => {});
+  if (currentUser && activeCallId) {
+    if (activeCallPeer) {
+      db.ref(`calls/${activeCallPeer}/${activeCallId}/status`).set("ended").catch(() => {});
+    }
+    db.ref(`calls/${currentUser.username}/${activeCallId}/status`).set("ended").catch(() => {});
+  }
   if (currentUser) {
     db.ref("accounts/" + currentUser.username).update({
       online: false,
-      lastSeen: firebase.database.ServerValue.TIMESTAMP
+      lastSeen: nowStamp()
     }).catch(() => {});
   }
 });
@@ -1895,7 +2226,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden || !currentUser || !currentChatKey || currentIsGroup || !chatMsgsRef) return;
   renderedMsgs.forEach((entry, id) => {
     const d = entry.data;
-    if (d && d.type !== "system" && d.from && d.from !== currentUser.username && !d.read && !String(id).startsWith("legacy_")) {
+    if (d && d.type !== "system" && d.from && d.from !== currentUser.username && !d.read && !entry.isLegacy) {
       chatMsgsRef.child(id).update({ read: true }).catch(() => {});
     }
   });
@@ -1914,7 +2245,7 @@ document.addEventListener("visibilitychange", () => {
     if (snap.exists() && snap.val().passHash) {
       await db.ref("accounts/" + savedUser).update({
         online: true,
-        lastSeen: firebase.database.ServerValue.TIMESTAMP
+        lastSeen: nowStamp()
       });
       completeLogin(savedUser);
       return;
