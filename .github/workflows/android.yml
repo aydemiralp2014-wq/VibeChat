@@ -28,7 +28,17 @@ jobs:
       - name: Prepare web assets
         run: |
           mkdir -p www
-          cp 4index.html www/index.html
+          if [ -f "4index.html" ]; then
+            cp 4index.html www/index.html
+          elif [ -d "4index.html" ]; then
+            HTML_FILE=$(find 4index.html -maxdepth 2 -name "*.html" | head -n 1)
+            cp "$HTML_FILE" www/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            echo "HTML kaynak dosyası bulunamadı"
+            exit 1
+          fi
 
       - name: Initialize Capacitor and Android project
         run: |
