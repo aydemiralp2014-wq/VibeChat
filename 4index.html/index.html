@@ -26,7 +26,7 @@
     color: var(--text);
     overflow: hidden;
   }
-  .screen { display: none; height: 100dvh; width: 100%; }
+  .screen { display: none; height: 100vh; height: 100dvh; width: 100%; }
   .screen.active { display: flex; }
 
   .auth-wrap {
@@ -456,6 +456,9 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
 const $ = (id) => document.getElementById(id);
+let serverOffset = 0;
+db.ref(".info/serverTimeOffset").on("value", (s) => { serverOffset = s.val() || 0; });
+const serverNow = () => Date.now() + serverOffset;
 
 const rtcConfig = {
   iceServers: [
@@ -470,6 +473,7 @@ let searchQuery = "";
 let chatsCache = [];
 let currentPeer = null;
 let currentChatKey = null;
+let chatClearedAt = 0;
 let currentIsGroup = false;
 let currentGroupMeta = null;
 let chatMsgsRef = null;
@@ -499,6 +503,7 @@ let localStream = null;
 let micMuted = false;
 let pendingIncomingCall = null;
 let processedIceKeys = new Set();
+let callTimer = null;
 
 function showScreen(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
@@ -539,14 +544,61 @@ function fallbackHash(str) {
   return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
 }
 
+function sha256Hex(str) {
+  const bytes = new TextEncoder().encode(str);
+  const K = [], H = [];
+  let n = 2, count = 0;
+  while (count < 64) {
+    let prime = true;
+    for (let i = 2; i * i <= n; i++) if (n % i === 0) { prime = false; break; }
+    if (prime) {
+      if (count < 8) H.push(Math.floor((Math.pow(n, 1 / 2) % 1) * 4294967296));
+      K.push(Math.floor((Math.pow(n, 1 / 3) % 1) * 4294967296));
+      count++;
+    }
+    n++;
+  }
+  const l = bytes.length;
+  const buf = new Uint8Array(((l + 9 + 63) >> 6) << 6);
+  buf.set(bytes);
+  buf[l] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(buf.length - 8, Math.floor((l * 8) / 4294967296));
+  dv.setUint32(buf.length - 4, (l * 8) >>> 0);
+  const w = new Uint32Array(64);
+  const rotr = (x, c) => (x >>> c) | (x << (32 - c));
+  for (let off = 0; off < buf.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
 async function hashPass(pass, salt) {
   const input = salt + "::" + pass;
-  if (window.crypto && window.crypto.subtle) {
-    const enc = new TextEncoder();
-    const buf = await window.crypto.subtle.digest("SHA-256", enc.encode(input));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
-  }
-  return fallbackHash(input);
+  try {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+  } catch (_) {}
+  return sha256Hex(input);
 }
 
 function setAuthLoading(loading) {
@@ -582,12 +634,15 @@ async function handleAuth(mode) {
         return;
       }
       const passHash = await hashPass(pass, user);
-      await accRef.set({
-        username: user,
-        passHash,
-        online: true,
-        lastSeen: firebase.database.ServerValue.TIMESTAMP
+      const tx = await accRef.transaction((cur) => {
+        if (cur && cur.passHash) return;
+        return { username: user, passHash, online: true, lastSeen: Date.now() };
       });
+      if (!tx.committed) {
+        $("authErr").textContent = "Bu kullanıcı adı zaten kayıtlı. Giriş Yap'ı kullan.";
+        setAuthLoading(false);
+        return;
+      }
       setAuthLoading(false);
       completeLogin(user);
     } else {
@@ -686,7 +741,7 @@ function subscribeMyChats(username) {
       .map(([chatKey, item]) => ({ chatKey, ...item }))
       .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
     const openItem = currentChatKey && chatsCache.find(c => c.chatKey === currentChatKey);
-    if (openItem && (Number(openItem.unreadCount) || 0) > 0) {
+    if (openItem && !document.hidden && (Number(openItem.unreadCount) || 0) > 0) {
       chatsListenerRef.child(currentChatKey + "/unreadCount").set(0).catch(() => {});
     }
     if (currentChatKey) updateFavButtonLabel();
@@ -709,6 +764,15 @@ function closeRowActionSheet() {
 async function deleteChatItem(chatItem) {
   if (!currentUser || !chatItem) return;
   try {
+    if (chatItem.isGroup) {
+      await db.ref("groups/" + chatItem.chatKey + "/members/" + currentUser.username).remove();
+      db.ref("messages/" + chatItem.chatKey).push({
+        from: currentUser.username, type: "system",
+        text: currentUser.username + " gruptan ayrıldı.", ts: firebase.database.ServerValue.TIMESTAMP
+      }).catch(() => {});
+    } else {
+      await db.ref("clearedAt/" + currentUser.username + "/" + chatItem.chatKey).set(firebase.database.ServerValue.TIMESTAMP);
+    }
     await db.ref("userChats/" + currentUser.username + "/" + chatItem.chatKey).remove();
     if (currentChatKey === chatItem.chatKey) {
       cleanupChatListeners();
@@ -798,6 +862,7 @@ function renderLeftList() {
 
     const startPress = () => {
       moved = false;
+      suppressNextRowClick = false;
       clearTimeout(pressTimer);
       pressTimer = setTimeout(() => {
         suppressNextRowClick = true;
@@ -1181,8 +1246,9 @@ function attachMessageStream() {
     const id = snap.key;
     const m = snap.val();
     if (!m) return;
+    if (!currentIsGroup && chatClearedAt && m.ts && Number(m.ts) <= chatClearedAt) return;
     addMsgToView(id, m);
-    if (!currentIsGroup && m.from !== currentUser.username && !m.read) {
+    if (!currentIsGroup && m.from !== currentUser.username && !m.read && !document.hidden) {
       chatMsgsRef.child(id).update({ read: true }).catch(() => {});
       db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
     }
@@ -1235,7 +1301,12 @@ function openChatWith(peerUsername, displayTitle) {
     $("typingStatus").textContent = map[peerUsername] ? `${peerUsername} yazıyor...` : "";
   });
 
-  attachMessageStream();
+  chatClearedAt = 0;
+  const openedKey = currentChatKey;
+  db.ref("clearedAt/" + currentUser.username + "/" + currentChatKey).once("value")
+    .then((s) => { chatClearedAt = Number(s.val()) || 0; })
+    .catch(() => {})
+    .then(() => { if (currentChatKey === openedKey && chatMsgsRef) attachMessageStream(); });
 }
 
 function openGroupChat(groupId, displayTitle) {
@@ -1274,6 +1345,7 @@ function openGroupChat(groupId, displayTitle) {
     $("typingStatus").textContent = typers.length ? `${typers.join(", ")} yazıyor...` : "";
   });
 
+  chatClearedAt = 0;
   attachMessageStream();
 }
 
@@ -1309,6 +1381,7 @@ function paintCheck(el, m) {
 
 function addMsgToView(id, m) {
   const box = $("msgStream");
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || m.from === currentUser.username;
   if (m.type === "system") {
     const sysWrap = document.createElement("div");
     sysWrap.className = "msg-item system";
@@ -1318,7 +1391,7 @@ function addMsgToView(id, m) {
     sysWrap.appendChild(bubble);
     box.appendChild(sysWrap);
     renderedMsgs.set(id, { data: m, checkEl: null });
-    box.scrollTop = box.scrollHeight;
+    if (stick) box.scrollTop = box.scrollHeight;
     return;
   }
 
@@ -1355,7 +1428,7 @@ function addMsgToView(id, m) {
   wrap.appendChild(meta);
   box.appendChild(wrap);
   renderedMsgs.set(id, { data: m, checkEl });
-  box.scrollTop = box.scrollHeight;
+  if (stick) box.scrollTop = box.scrollHeight;
 }
 
 function setTyping(val) {
@@ -1459,6 +1532,7 @@ function hideCallModal() {
 }
 
 function cleanupCallState(removeRemoteSignal) {
+  clearTimeout(callTimer);
   if (activeCallRef) {
     activeCallRef.off();
     if (removeRemoteSignal && activeCallId && currentUser) {
@@ -1514,6 +1588,14 @@ function createPeerConnection(callId, remoteUser, localRole) {
       db.ref(`calls/${remoteUser}/${callId}/candidates/${localRole}`).push(event.candidate.toJSON()).catch(() => {});
     }
   };
+  conn.onconnectionstatechange = () => {
+    if (conn !== pc) return;
+    if (conn.connectionState === "connected") $("callStatusText").textContent = "Bağlandı";
+    if (conn.connectionState === "failed") {
+      toast("Bağlantı kurulamadı (ağ engelliyor olabilir).");
+      hangupCurrentCall();
+    }
+  };
   return conn;
 }
 
@@ -1549,6 +1631,13 @@ async function startVoiceCall() {
 
     await db.ref(`calls/${target}/${callId}`).set(callPayload);
     await db.ref(`calls/${currentUser.username}/${callId}`).set(callPayload);
+    clearTimeout(callTimer);
+    callTimer = setTimeout(async () => {
+      if (activeCallId === callId && pc && !pc.currentRemoteDescription) {
+        toast("Cevap verilmedi");
+        await hangupCurrentCall();
+      }
+    }, 45000);
 
     activeCallRef = db.ref(`calls/${currentUser.username}/${callId}`);
     activeCallRef.on("value", async (snap) => {
@@ -1570,6 +1659,7 @@ async function startVoiceCall() {
       }
       if (data.answer && pc && !pc.currentRemoteDescription) {
         await pc.setRemoteDescription(new RTCSessionDescription(data.answer)).catch(() => {});
+        clearTimeout(callTimer);
         $("callStatusText").textContent = "Bağlandı";
       }
       const candMap = (data.candidates && data.candidates.callee) || {};
@@ -1594,9 +1684,21 @@ function subscribeIncomingCalls(username) {
   incomingCallsRef.on("child_added", (snap) => {
     const data = snap.val();
     if (!data || data.to !== username || data.status !== "ringing") return;
+    if (serverNow() - (Number(data.ts) || 0) > 60000) {
+      snap.ref.remove().catch(() => {});
+      return;
+    }
     if (activeCallId || pendingIncomingCall) return;
     pendingIncomingCall = data;
     showCallModal(data.from, "Gelen sesli arama...", true);
+    clearTimeout(callTimer);
+    callTimer = setTimeout(() => {
+      if (pendingIncomingCall && pendingIncomingCall.callId === data.callId) {
+        toast("Cevapsız arama: " + data.from);
+        db.ref(`calls/${username}/${data.callId}`).remove().catch(() => {});
+        cleanupCallState(false);
+      }
+    }, 45000);
   });
 
   incomingCallsRef.on("child_changed", (snap) => {
@@ -1622,6 +1724,7 @@ async function acceptIncomingCall() {
   const callId = callData.callId;
   const caller = callData.from;
 
+  clearTimeout(callTimer);
   pendingIncomingCall = null;
   activeCallId = callId;
   activeCallPeer = caller;
@@ -1709,7 +1812,7 @@ $("mobileBackBtn").addEventListener("click", () => {
   $("leftCol").classList.remove("hide-mobile");
 });
 
-window.addEventListener("beforeunload", () => {
+window.addEventListener("pagehide", () => {
   if (myTypingRef) myTypingRef.set(false).catch(() => {});
   if (currentUser) {
     db.ref("accounts/" + currentUser.username).update({
@@ -1717,6 +1820,17 @@ window.addEventListener("beforeunload", () => {
       lastSeen: firebase.database.ServerValue.TIMESTAMP
     }).catch(() => {});
   }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !currentUser || !currentChatKey || currentIsGroup || !chatMsgsRef) return;
+  renderedMsgs.forEach((entry, id) => {
+    const d = entry.data;
+    if (d && d.type !== "system" && d.from && d.from !== currentUser.username && !d.read) {
+      chatMsgsRef.child(id).update({ read: true }).catch(() => {});
+    }
+  });
+  db.ref("userChats/" + currentUser.username + "/" + currentChatKey + "/unreadCount").set(0).catch(() => {});
 });
 
 (async function initSavedSession() {
